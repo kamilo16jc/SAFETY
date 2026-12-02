@@ -219,11 +219,18 @@ function buildAnalysisSheet(){
       '<td><button class="add-btn" onclick="saveAnalysis()">'+
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '+
         'stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button></td>'+
-      '<td></td>'+
+      '<td><button class="run-del" id="an-clear" hidden onclick="anLimpiarFila()" '+
+        'title="Clear this row" aria-label="Clear this row"><span data-icon="close"></span></button></td>'+
     '</tr></tbody>'+
     '<tbody id="an-body"></tbody></table></div>';
   if(typeof renderIcons==='function') renderIcons(host);
   resetAnalysisRow();
+  // lo que se escribe en la fila de alta queda guardado en el equipo
+  var nueva = document.getElementById('an-new');
+  ['input', 'change'].forEach(function(t){
+    nueva.addEventListener(t, function(){ setTimeout(anGuardarBorrador, 0); });
+  });
+  anRestaurarBorrador();
 }
 
 // Deja la fila de alta lista para el siguiente registro
@@ -330,8 +337,9 @@ function anRowHTML(a, i){
       (sinTest && !fuera ? 'title="No plate: Moisture, Fat and pH are not tested for this product" ' : '')+
       'data-f="'+field+'" value="'+esc(val==null?'':val)+'" '+
       (fuera ? 'title="Out of the product target" ' : '')+
-      'oninput="anMarkTarget(this,'+a.id+',\''+field+'\')" '+
-      'onchange="setAnalysisCell('+a.id+',\''+field+'\',this.value)">';
+      // se guarda al dejar de teclear, sin esperar a salir de la casilla (1 dic 2026)
+      'oninput="anMarkTarget(this,'+a.id+',\''+field+'\'); anTecleo(this,'+a.id+',\''+field+'\')" '+
+      'onchange="nxSoltar(this); setAnalysisCell('+a.id+',\''+field+'\',this.value)">';
   };
   // El # se corrige aqui mismo; las que se capturaron despues siguen la cuenta
   // (js/modules/renumber.js). Sin data-f: el boton Save de la fila no lo toca.
@@ -387,6 +395,8 @@ function setAnalysisCell(id, field, value){
   var a = (db.analysis||[]).filter(function(x){ return x.id===id; })[0];
   if(!a) return;
   var nv = String(value==null?'':value).trim();
+  // ya estaba guardado asi (lo guardo el tecleo): nada que subir otra vez
+  if(String(a[field]==null?'':a[field]).trim() === nv) return;
   if(typeof logAnalysisChange==='function') logAnalysisChange(a, field, a[field], nv);
   a[field] = nv;
   anStampTester(a);
@@ -399,6 +409,71 @@ function setAnalysisCell(id, field, value){
   if(field === 'order' || field === 'po') anShareOrder(a);
   anRefreshCounts();
   if(typeof refreshRunViews==='function') refreshRunViews();
+}
+
+// Moisture, Fat y pH de una fila guardada: se guardan mientras se escriben
+function anTecleo(el, id, field){
+  nxAutoGuardar(el, function(v){ setAnalysisCell(id, field, v); });
+}
+
+// ===== LA FILA NUEVA NO SE PIERDE =====
+// Lo escrito en la fila de alta se queda en el equipo hasta pulsar Add o
+// vaciarla (pedido del usuario, 1 dic 2026): sobrevive a cambiar de pantalla,
+// recargar, actualizar la app o cerrar el navegador.
+var AN_FILA = ['an-product','an-cheese','an-lot','an-order','an-po','an-moisture','an-fat','an-ph'];
+function anGuardarBorrador(){
+  if(!document.getElementById('an-new')) return;
+  var v = {}, el;
+  AN_FILA.forEach(function(id){
+    el = document.getElementById(id);
+    if(el && String(el.value).trim()) v[id] = el.value;
+  });
+  var hay = Object.keys(v).length > 0;
+  var o = {v: v, at: localISOStr()};
+  if(hay){
+    var d = document.getElementById('an-date');
+    if(d && d.value && d.value !== localDateStr()) o.fecha = d.value;     // solo si se cambio
+    var sq = document.getElementById('an-seq');
+    if(sq && sq.dataset.manual) o.seq = sq.value;
+    var lt = document.getElementById('an-lot'); if(lt && lt.dataset.auto) o.lotAuto = lt.dataset.auto;
+    var od = document.getElementById('an-order'); if(od && od.dataset.auto) o.orderAuto = od.dataset.auto;
+    var po = document.getElementById('an-po'); if(po && po.dataset.auto) o.poAuto = po.dataset.auto;
+    if(window._anRunId) o.runId = window._anRunId;
+    if(window._anRunAuto) o.runAuto = true;
+    if(window._anOrderId != null) o.orderId = window._anOrderId;
+  }
+  nxBorradorPoner('analysis', o);
+  var x = document.getElementById('an-clear'); if(x) x.hidden = !hay;
+}
+function anRestaurarBorrador(){
+  var o = nxBorradorLeer('analysis');
+  if(!o || !o.v || !Object.keys(o.v).length) return false;
+  var set = function(id, val){ var e = document.getElementById(id); if(e) e.value = val; };
+  if(o.fecha) set('an-date', o.fecha);
+  AN_FILA.forEach(function(id){ if(o.v[id] != null) set(id, o.v[id]); });
+  var lt = document.getElementById('an-lot');
+  if(lt && o.lotAuto && lt.value === o.lotAuto){ lt.dataset.auto = o.lotAuto; lt.classList.add('from-run'); }
+  [['an-order', o.orderAuto], ['an-po', o.poAuto]].forEach(function(x){
+    var e = document.getElementById(x[0]);
+    if(e && x[1] && e.value === x[1]){ e.dataset.auto = x[1]; e.classList.add('from-run'); }
+  });
+  window._anRunId = o.runId || null;
+  window._anRunAuto = !!o.runAuto;
+  window._anOrderId = (o.orderId != null) ? o.orderId : null;
+  var sq = document.getElementById('an-seq');
+  if(sq && o.seq){ sq.value = o.seq; sq.dataset.manual = '1'; } else anSuggestSeq();
+  if(o.v['an-product']) onAnalysisProduct();     // Cheese, Customer y el LOT de la muestra
+  anMarkNewRow();
+  var x = document.getElementById('an-clear'); if(x) x.hidden = false;
+  toast('Your unsaved row is back · press Add to save it');
+  return true;
+}
+// Vaciar la fila de alta (y su borrador) a proposito
+function anLimpiarFila(){
+  nxBorradorQuitar('analysis');
+  resetAnalysisRow();
+  var x = document.getElementById('an-clear'); if(x) x.hidden = true;
+  var pe = document.getElementById('an-product'); if(pe) pe.focus();
 }
 
 // ===== EL LOT DE UNA MUESTRA GUARDADA =====
@@ -749,7 +824,9 @@ function saveAnalysis(){
   window._anOrderId = null;
   // el LOT escrito aqui pasa a la corrida de esa muestra si no tenia
   if(typeof fillRunLotsFromAnalyses==='function') fillRunLotsFromAnalyses();
+  nxBorradorQuitar('analysis');            // ya es un registro: el borrador sobra
   resetAnalysisRow();
+  var xc = document.getElementById('an-clear'); if(xc) xc.hidden = true;
   var pe=document.getElementById('an-product'); if(pe) pe.focus();
   toast('Analysis #'+rec.seq+' saved'+
         (anHasResults(rec) || analysisNoTests(rec) ? '' : ' · add the results when it is tested'));
@@ -820,6 +897,7 @@ function anReaderApply(ev){
   if(!dice.length) return;
   toast('Phone: '+dice.join(' · '));
   anMarkNewRow();
+  anGuardarBorrador();
 }
 // Un codigo de barras nuevo: con permiso de QA queda ligado al producto y la
 // proxima foto de esa etiqueta ya trae el producto sola
@@ -858,6 +936,11 @@ function analysisFromRun(runId){
   var r = (typeof findRun==='function') ? findRun(runId) : null;
   if(!r) return;
   goTo('screen-analysis');
+  // la fila de alta tenia otra muestra sin guardar: no se pisa sin preguntar
+  var pv = document.getElementById('an-product');
+  var otra = pv && pv.value.trim() && normNumber(pv.value) !== normNumber(r.product||'');
+  if(otra && !confirm('The new row has product '+pv.value.trim()+' not saved yet. Replace it with '+(r.product||'this run')+'?')) return;
+  if(otra) ['an-po','an-moisture','an-fat','an-ph'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   window._anRunId = runId;
   window._anRunAuto = false;
   var lt=document.getElementById('an-lot'); if(lt) anLotTyped(lt);
@@ -868,6 +951,7 @@ function analysisFromRun(runId){
   set('an-lot', r.lot||'');
   set('an-order', '');
   onAnalysisProduct();
+  anGuardarBorrador();
   var mo=document.getElementById('an-moisture'); if(mo) mo.focus();
   toast('Analysis prefilled from the run');
 }

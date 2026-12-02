@@ -150,6 +150,7 @@ function initRawSection(sec){
   renderIcons(host);
 
   rawDirty = false; renderRwDirty();
+  _rawAviso = true;                        // al entrar se avisa si volvio una fila sin guardar
   buildRawSheet(true);
   renderRawRows();
 }
@@ -330,13 +331,73 @@ function buildRawSheet(forzar){
   });
   if(c.cfg.notas) nueva += '<td class="wide"><input class="cell" id="rw-n-notes" placeholder="Notes"></td>';
   nueva += '<td class="soft" id="rw-n-by">'+esc(typeof getInitials==='function'?getInitials():'')+'</td>'+
-           '<td><button class="sheet-btn" onclick="saveRawRecord()">Add</button></td><td></td>';
+           '<td><button class="sheet-btn" onclick="saveRawRecord()">Add</button></td>'+
+           '<td><button class="run-del" id="rw-clear" hidden onclick="rawLimpiarFila()" '+
+             'title="Clear this row" aria-label="Clear this row"><span data-icon="close"></span></button></td>';
 
   host.innerHTML =
     '<div class="sheet-wrap"><table class="sheet"><thead><tr>'+th+'</tr></thead>'+
     '<tbody id="rw-new"><tr class="newrow">'+nueva+'</tr></tbody>'+
     '<tbody id="rw-body"></tbody></table></div>';
+  if(typeof renderIcons==='function') renderIcons(host);
   resetRawRow();
+  // lo que se escribe en la fila de alta queda guardado en el equipo
+  var fila = document.getElementById('rw-new');
+  ['input', 'change'].forEach(function(t){
+    fila.addEventListener(t, function(){ setTimeout(rawGuardarBorrador, 0); });
+  });
+  rawRestaurarBorrador();
+}
+
+// Las medidas, la placa y las notas de una fila guardada: se guardan mientras se escriben
+function rawTecleo(el, id, field){
+  nxAutoGuardar(el, function(v){ setRawCell(id, field, v); });
+}
+
+// ===== LA FILA NUEVA NO SE PIERDE =====
+// Lo escrito en la fila de alta se queda en el equipo hasta pulsar Add o
+// vaciarla (pedido del usuario, 1 dic 2026), una por seccion. Sobrevive a
+// cambiar de pantalla, mostrar los Extra tests, recargar o cerrar.
+function rawFilaCampos(){
+  return Array.prototype.slice.call(document.querySelectorAll('#rw-new [id^="rw-n-"]'))
+    .filter(function(e){ return /^(INPUT|SELECT)$/.test(e.tagName); });
+}
+function rawGuardarBorrador(){
+  if(!document.getElementById('rw-new')) return;
+  var hoja = 'raw-' + rawSection;
+  var antes = nxBorradorLeer(hoja) || {};
+  var v = {};
+  // los Extra tests escondidos conservan lo que ya tenian
+  Object.keys(antes.v || {}).forEach(function(k){ if(!document.getElementById(k)) v[k] = antes.v[k]; });
+  rawFilaCampos().forEach(function(e){
+    var val = String(e.value || '');
+    if(!val.trim()) return;
+    if(e.id === 'rw-n-date' && val === localDateStr()) return;                     // la de hoy se pone sola
+    if(e.id === 'rw-n-sample' && rawSection === 'raw' && val === nextSampleLetter()) return;  // la letra propuesta
+    v[e.id] = val;
+  });
+  nxBorradorPoner(hoja, {v: v, at: localISOStr()});
+  var x = document.getElementById('rw-clear');
+  if(x) x.hidden = !Object.keys(v).length;
+}
+var _rawAviso = false;
+function rawRestaurarBorrador(){
+  var aviso = _rawAviso; _rawAviso = false;
+  var o = nxBorradorLeer('raw-' + rawSection);
+  if(!o || !o.v || !Object.keys(o.v).length) return false;
+  var puso = false;
+  Object.keys(o.v).forEach(function(k){
+    var e = document.getElementById(k);
+    if(e && /^(INPUT|SELECT)$/.test(e.tagName)){ e.value = o.v[k]; puso = true; }
+  });
+  var x = document.getElementById('rw-clear'); if(x) x.hidden = false;
+  if(puso && aviso) toast('Your unsaved row is back · press Add to save it');
+  return puso;
+}
+function rawLimpiarFila(){
+  nxBorradorQuitar('raw-' + rawSection);
+  resetRawRow();
+  var x = document.getElementById('rw-clear'); if(x) x.hidden = true;
 }
 
 function rawInput(id, x){
@@ -407,9 +468,11 @@ function renderRawRows(){
 
 function rawRowHTML(r, i, c){
   var v = function(x){ return (x==null||x==='') ? '—' : esc(x); };
+  // se guarda al dejar de teclear, sin esperar a salir de la casilla (1 dic 2026)
   var cel = function(f, ph){
     return '<input class="cell num" inputmode="decimal" placeholder="'+esc(ph||'')+'" data-f="'+f+'" '+
-      'value="'+esc(r[f]==null?'':r[f])+'" onchange="setRawCell('+r.id+',\''+f+'\',this.value)">';
+      'value="'+esc(r[f]==null?'':r[f])+'" oninput="rawTecleo(this,'+r.id+',\''+f+'\')" '+
+      'onchange="nxSoltar(this); setRawCell('+r.id+',\''+f+'\',this.value)">';
   };
   var html = '<tr'+(rawPlateRead(r)?' class="done"':'')+'>'+
     '<td class="rn">'+i+'</td>'+
@@ -435,7 +498,8 @@ function rawRowHTML(r, i, c){
           '<td id="rw-st-'+r.id+'">'+rawPlateHTML(r)+'</td>';
   if(rawExtra) c.extra.forEach(function(x){ html += '<td class="num">'+cel(x.f, x.t)+'</td>'; });
   if(c.cfg.notas) html += '<td class="wide"><input class="cell" data-f="notes" value="'+esc(r.notes||'')+'" '+
-    'onchange="setRawCell('+r.id+',\'notes\',this.value)"></td>';
+    'oninput="rawTecleo(this,'+r.id+',\'notes\')" '+
+    'onchange="nxSoltar(this); setRawCell('+r.id+',\'notes\',this.value)"></td>';
   html += '<td class="soft">'+v(r.testedBy)+'</td>'+
           '<td>'+saveBtn("saveRawRow("+r.id+",this)")+'</td>'+
           '<td><button class="run-del" onclick="deleteRawRecord('+r.id+')" title="Delete">'+
@@ -482,7 +546,9 @@ function saveRawRecord(){
     (rec.sample?'Sample '+rec.sample+' · ':'')+(rec.material||'')+(rec.code?' · '+rec.code:''),
     rec.testedBy || rec.createdBy);
 
+  nxBorradorQuitar('raw-' + rawSection);   // ya es un registro: el borrador sobra
   resetRawRow();
+  var xc = document.getElementById('rw-clear'); if(xc) xc.hidden = true;
   var primero = document.getElementById('rw-n-'+(rawSection==='raw' ? 'material' : c.ident[0].f));
   if(primero) primero.focus();
   toast('Sample saved');
@@ -493,8 +559,11 @@ function setRawCell(id, field, value){
   var db = getDB();
   var r = (db.raw||[]).filter(function(x){ return x.id===id; })[0];
   if(!r) return null;
+  var nv = String(value==null?'':value).trim();
+  // ya estaba guardado asi (lo guardo el tecleo): nada que subir otra vez
+  if(String(r[field]==null?'':r[field]).trim() === nv) return r;
   var tenia = rawTieneMedidas(r);
-  r[field] = String(value==null?'':value).trim();
+  r[field] = nv;
   rawStampPlated(r, tenia);
   rawStampPlate(r);
   r.editedAt = localISOStr();

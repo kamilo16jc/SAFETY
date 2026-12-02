@@ -299,3 +299,66 @@ function readRowFields(btn){
   });
   return out;
 }
+
+// ===== GUARDAR MIENTRAS SE ESCRIBE (1 dic 2026) =====
+// En las hojas (Sample Analysis, Raw Material) lo que se escribe en una fila
+// ya guardada se guarda solo cuando se deja de teclear un momento: no hace
+// falta salir de la casilla ni pulsar Save. Si antes de eso la pantalla se
+// cierra, se recarga, se actualiza la app o se bloquea el telefono, lo que
+// esperaba se guarda en ese instante. Nada escrito se pierde (pedido del usuario).
+var _nxPendientes = [];
+function nxAutoGuardar(el, fn, ms){
+  if(!el) return;
+  clearTimeout(el._nxT);
+  el._nxFn = fn;
+  if(_nxPendientes.indexOf(el) < 0) _nxPendientes.push(el);
+  el._nxT = setTimeout(function(){ nxGuardarYa(el); }, ms || 900);
+}
+// Guarda ya lo que esperaba esa casilla
+function nxGuardarYa(el){
+  if(!el || !el._nxFn) return false;
+  var fn = el._nxFn;
+  nxSoltar(el);
+  try { fn(el.value); } catch(e){ console.error('autosave', e); }
+  return true;
+}
+// Al salir de la casilla su onchange guarda: lo que esperaba ya no hace falta
+function nxSoltar(el){
+  if(!el) return;
+  clearTimeout(el._nxT);
+  el._nxT = null; el._nxFn = null;
+  var i = _nxPendientes.indexOf(el);
+  if(i >= 0) _nxPendientes.splice(i, 1);
+}
+function nxGuardarPendientes(){
+  _nxPendientes.slice().forEach(nxGuardarYa);
+  // una casilla de una fila guardada que todavia tiene el foco (Order, PO...)
+  var a = document.activeElement;
+  if(a && a.matches && a.matches('#an-body input[data-f], #rw-body input[data-f]') && a.value !== a.defaultValue){
+    try { a.dispatchEvent(new Event('change', {bubbles: true})); } catch(e){}
+  }
+  if(typeof _writeNow === 'function') _writeNow(true);
+}
+window.addEventListener('pagehide', nxGuardarPendientes);
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'hidden') nxGuardarPendientes();
+});
+
+// ---- La fila nueva de una hoja, guardada en el equipo hasta pulsar Add ----
+// Lo escrito en la fila de alta sobrevive a cambiar de pantalla, recargar,
+// actualizar la app o cerrar el navegador. Se quita al guardar la fila o al
+// vaciarla. Es de este equipo y de este usuario.
+function nxBorradorClave(hoja){
+  var u = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.id || currentUser.name || '') : '';
+  return 'nx-borrador:' + hoja + ':' + u;
+}
+function nxBorradorLeer(hoja){
+  try { return JSON.parse(localStorage.getItem(nxBorradorClave(hoja)) || 'null'); } catch(e){ return null; }
+}
+function nxBorradorPoner(hoja, o){
+  try {
+    if(o && Object.keys(o.v || {}).length) localStorage.setItem(nxBorradorClave(hoja), JSON.stringify(o));
+    else localStorage.removeItem(nxBorradorClave(hoja));
+  } catch(e){}
+}
+function nxBorradorQuitar(hoja){ try { localStorage.removeItem(nxBorradorClave(hoja)); } catch(e){} }

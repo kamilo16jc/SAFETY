@@ -166,6 +166,19 @@
     return out;
   }
 
+  // Copias de un mismo registro en varios documentos (ver nxUnaPorRegistro en
+  // js/core/data.js): {coleccion: {fbId que se ve: [las otras copias]}}. Se
+  // guardan y se borran junto con el que se ve, asi un cambio no se esconde
+  // y un registro borrado no vuelve a salir por su copia.
+  var copiasDe = {};
+  // sumar=true al traer historial: las copias viejas se suman a las de la ventana
+  function unaPorRegistro(col, list, sumar){
+    if(typeof window.nxUnaPorRegistro !== 'function') return dedupe(list);
+    var u = window.nxUnaPorRegistro(list);
+    copiasDe[col] = sumar ? Object.assign(copiasDe[col] || {}, u.copias) : u.copias;
+    return u.lista;
+  }
+
   function replaceBig(col, snap){
     var ldb = getDB();
     var ws = windowStartISO();
@@ -177,7 +190,7 @@
       if(!r._fbId) return true;             // creado offline, pendiente de subir
       return String(r.date||'') < ws;       // historial anterior a la ventana
     });
-    ldb[col] = dedupe(remote.concat(keep));
+    ldb[col] = unaPorRegistro(col, remote.concat(keep));
     saveDB(ldb);
   }
   // Coleccion pequena completa + lo creado offline.
@@ -186,7 +199,7 @@
     var remote = snap.docs.map(function(d){ var x=d.data(); x._fbId=d.id; return x; });
     var rids = {}; remote.forEach(function(x){ if(x && x.id!=null) rids[x.id]=1; });
     var keep = (ldb[col]||[]).filter(function(r){ return r && !r._fbId && !(r.id!=null && rids[r.id]); });
-    ldb[col] = dedupe(remote.concat(keep));
+    ldb[col] = unaPorRegistro(col, remote.concat(keep));
     saveDB(ldb);
   }
 
@@ -268,7 +281,7 @@
         var have = {}; (ldb[col]||[]).forEach(function(r){ if(r._fbId) have[r._fbId]=true; });
         var add = snap.docs.map(function(d){ var x=d.data(); x._fbId=d.id; return x; })
                       .filter(function(x){ return !have[x._fbId]; });
-        ldb[col] = dedupe((ldb[col]||[]).concat(add));
+        ldb[col] = unaPorRegistro(col, (ldb[col]||[]).concat(add), true);
       }
       historyLoadedFrom = fromISO;
       if(fromISO <= '1970-01-02') window._historyFull = true;
@@ -354,11 +367,30 @@
     if(hit) saveDB(ldb);
   }
 
+  // Un registro que ya esta en Firestore se guarda EN SU documento, lo cambie
+  // el equipo que lo cambie. Antes cada equipo escribia el suyo (id-huella) y
+  // los resultados escritos en otra PC quedaban en una copia escondida (1 dic
+  // 2026). Solo se usa el _fbId si es de ESTE registro (empieza con su id):
+  // una copia con otro id que arrastrara el _fbId del original no lo pisa.
+  function suDocumento(record){
+    if(record && record._fbId && record.id != null &&
+       String(record._fbId).indexOf(String(record.id) + '-') === 0) return String(record._fbId);
+    return docIdFor(record);
+  }
+  // Las copias que quedaron de antes reciben lo mismo: asi todas dicen igual
+  function escribirCopias(colName, fid, payload){
+    var otras = (copiasDe[colName] || {})[fid] || [];
+    otras.forEach(function(o){
+      setDoc(doc(db, colName, o), payload).catch(function(e){ console.warn('copy save', e && e.code); });
+    });
+  }
+
   window.saveToFirebase = async function(colName, record) {
-    var fid = docIdFor(record);
+    var fid = suDocumento(record);
     try {
       var payload = Object.assign({}, record);
       delete payload._fbId;
+      escribirCopias(colName, fid, payload);
       await setDoc(doc(db, colName, fid), payload);
       stampFbId(colName, record.id, fid);
     } catch(e) {
@@ -373,34 +405,40 @@
     try {
       var payload = Object.assign({}, record);
       delete payload._fbId;
+      escribirCopias(colName, fbId, payload);
       await setDoc(doc(db, colName, fbId), payload);
     } catch(e) {
       console.error('Firebase overwrite error:', e);
     }
   };
 
-  // ---- LIMPIEZA: borra las copias de un mismo registro, deja una ----
-  // Se conserva el documento cuyo id coincide con el del registro (el nuevo
-  // formato) y, si no hay, el primero que llegue.
+  // ---- LIMPIEZA: junta las copias de un mismo registro en una sola ----
+  // Se queda la que se toco al ultimo, CON lo que traian las otras (lo mismo
+  // que muestra la app, nxUnaPorRegistro), y despues se borran las otras.
+  // Antes se quedaba la primera, que podia ser la que no tenia los resultados.
   window.dedupeCollection = async function(colName){
     try {
       var snap = await getDocs(collection(db, colName));
       var byId = {};
       snap.docs.forEach(function(d){
-        var rid = (d.data()||{}).id;
-        if(rid == null) return;
-        (byId[rid] = byId[rid] || []).push(d.id);
+        var x = d.data() || {};
+        if(x.id == null) return;
+        x._fbId = d.id;
+        (byId[x.id] = byId[x.id] || []).push(x);
       });
       var removed = 0, groups = 0;
       var keys = Object.keys(byId);
       for(var k=0;k<keys.length;k++){
-        var ids = byId[keys[k]];
-        if(ids.length < 2) continue;
+        var grupo = byId[keys[k]];
+        if(grupo.length < 2) continue;
         groups++;
-        var keep = ids.indexOf(String(keys[k])) >= 0 ? String(keys[k]) : ids[0];
-        for(var i=0;i<ids.length;i++){
-          if(ids[i] === keep) continue;
-          try { await deleteDoc(doc(db, colName, ids[i])); removed++; } catch(e){}
+        var u = window.nxUnaPorRegistro(grupo);
+        var junta = u.lista[0], keep = junta._fbId;
+        var payload = Object.assign({}, junta); delete payload._fbId;
+        await setDoc(doc(db, colName, keep), payload);
+        for(var i=0;i<grupo.length;i++){
+          if(grupo[i]._fbId === keep) continue;
+          try { await deleteDoc(doc(db, colName, grupo[i]._fbId)); removed++; } catch(e){}
         }
       }
       return {collection: colName, duplicated: groups, removed: removed};
@@ -408,7 +446,13 @@
   };
 
   // ---- DELETE a single doc ----
+  // Con sus copias: si quedara una, el registro borrado volveria a salir
   window.deleteFromFirebase = async function(colName, fbId) {
+    var otras = (copiasDe[colName] || {})[fbId] || [];
+    otras.forEach(function(o){
+      deleteDoc(doc(db, colName, o)).catch(function(e){ console.warn('copy delete', e && e.code); });
+    });
+    if(copiasDe[colName]) delete copiasDe[colName][fbId];
     try {
       await deleteDoc(doc(db, colName, fbId));
     } catch(e) {

@@ -328,6 +328,59 @@ function newRecordId(){
   return id;
 }
 
+// ===== UN REGISTRO, UNA SOLA VERSION =====
+// Hasta 26.11.20.3 cada equipo guardaba sus cambios en SU documento
+// (id-huella). Si la muestra se cargaba en una PC y los resultados se
+// escribian en otra, quedaban DOS documentos del mismo registro y la app
+// mostraba el primero por nombre, que era el vacio: los resultados no se
+// perdian, se escondian (1 dic 2026). Ahora, si hay copias de un registro:
+//  - se muestra la que se toco al ultimo, y
+//  - lo que esa tenga vacio se llena con lo que traigan las otras,
+// asi ningun resultado escrito se queda escondido. Las otras copias se
+// devuelven (copias) para guardarlas y borrarlas junto con la que se ve.
+var NX_SELLOS = ['editedAt', 'ymAt', 'coaAt', 'plateAt', 'platedAt', 'labSentAt', 'createdAt'];
+function nxSello(r){
+  var m = '';
+  for(var i=0;i<NX_SELLOS.length;i++){
+    var v = r && r[NX_SELLOS[i]];
+    if(v && String(v) > m) m = String(v);
+  }
+  return m;
+}
+function nxVacio(v){ return v == null || v === '' || (Array.isArray(v) && !v.length); }
+// list -> {lista: una por id (en el lugar de la primera), copias: {fbId que se ve: [los otros fbId]}}
+function nxUnaPorRegistro(list){
+  var grupos = {}, orden = [], copias = {};
+  (list || []).forEach(function(r){
+    if(!r || r.id == null){ orden.push({r: r}); return; }
+    var k = String(r.id);
+    if(!grupos[k]){ grupos[k] = []; orden.push({k: k}); }
+    grupos[k].push(r);
+  });
+  var lista = orden.map(function(o){
+    if(!o.k) return o.r;
+    var g = grupos[o.k];
+    if(g.length === 1) return g[0];
+    // la que se toco al ultimo; si empatan, la primera que llego
+    var ord = g.map(function(x, i){ return {x: x, s: nxSello(x), i: i}; })
+               .sort(function(a, b){ return a.s < b.s ? 1 : a.s > b.s ? -1 : a.i - b.i; })
+               .map(function(o){ return o.x; });
+    var gana = ord[0], junta = Object.assign({}, gana);
+    ord.slice(1).forEach(function(x){
+      Object.keys(x).forEach(function(f){
+        if(f !== '_fbId' && nxVacio(junta[f]) && !nxVacio(x[f])) junta[f] = x[f];
+      });
+    });
+    var otros = [];
+    g.forEach(function(x){
+      if(x._fbId && x._fbId !== gana._fbId && otros.indexOf(x._fbId) < 0) otros.push(x._fbId);
+    });
+    if(gana._fbId && otros.length) copias[gana._fbId] = otros;
+    return junta;
+  });
+  return {lista: lista, copias: copias};
+}
+
 // Rango objetivo de un registro de peso. Puede no existir: los productos
 // creados sin target sólo registran el peso, sin marcar pass/fail.
 function recTarget(r){

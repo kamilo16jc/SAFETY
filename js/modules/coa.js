@@ -18,6 +18,17 @@ function logAnalysisChange(a, field, from, to){
   to   = String(to==null?'':to);
   if(from===to) return;
   if(!a.changes) a.changes = [];
+  // La hoja guarda mientras se escribe (1 dic 2026): 5 -> 5.2 -> 5.27 en
+  // pocos segundos es UN cambio, no tres. Si la misma persona vuelve a cambiar
+  // el mismo dato antes de 3 minutos, se corrige la anotacion anterior.
+  var quien = currentUser ? currentUser.name : '—';
+  var ult = a.changes[a.changes.length - 1];
+  if(ult && ult.field === field && ult.by === quien && !!ult.afterCoa === !!a.coaNo &&
+     Date.parse(localISOStr()) - Date.parse(ult.at) < 180000){
+    if(ult.from === to) a.changes.pop();       // volvio a como estaba: no hubo cambio
+    else { ult.to = to; ult.at = localISOStr(); }
+    return;
+  }
   a.changes.push({
     at: localISOStr(),
     by: currentUser ? currentUser.name : '—',
