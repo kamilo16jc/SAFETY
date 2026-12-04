@@ -312,6 +312,7 @@ function wpPase(){
 function wpSubir(){
   if(_wpSubiendo || navigator.onLine === false){ wpAviso(); return Promise.resolve(); }
   _wpSubiendo = true;
+  var otraVuelta = false;
   return wpColaAll().then(function(items){
     items.sort(function(a,b){ return String(a.createdAt).localeCompare(String(b.createdAt)); });
     var i = 0;
@@ -325,6 +326,11 @@ function wpSubir(){
         return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; });
       }).then(function(x){
         if(x.s === 200 && x.j.ok) return wpColaDel(it.fileName).then(siguiente);
+        // Una foto de CAPA con el nombre C- que la funcion desplegada no
+        // acepta: se renombra a W- (que si acepta), el reporte se actualiza
+        // y sube en la siguiente vuelta. Asi no depende de desplegar.
+        if(x.s === 400 && x.j.error === 'bad file name' && /^C-/.test(it.fileName))
+          return wpRenombrarCapa(it).then(function(){ otraVuelta = true; }).then(siguiente);
         it.tries = (it.tries||0) + 1;
         it.error = x.j.error || ('HTTP '+x.s);
         // Lo que nunca va a pasar (nombre o archivo malo) no frena a los demas;
@@ -335,17 +341,29 @@ function wpSubir(){
     };
     return siguiente();
   }).catch(function(){ /* sin red: se reintenta despues */ })
-    .then(function(){ _wpSubiendo = false; wpAviso(); });
+    .then(function(){ _wpSubiendo = false; wpAviso(); if(otraVuelta) setTimeout(wpSubir, 500); });
+}
+
+// C-AAAAMMDD-xxxx.jpg -> W-AAAAMMDD-xxxx.jpg en la cola y en el reporte que
+// la nombra (capa-photos.js, cpRenombrar)
+function wpRenombrarCapa(it){
+  var viejo = it.fileName, nuevo = viejo.replace(/^C-/, 'W-');
+  var nueva = Object.assign({}, it, {fileName: nuevo, tries: 0, error: null});
+  nueva.meta = Object.assign({}, it.meta || {}, {kind: 'capa'});
+  return wpColaPut(nueva).then(function(){ return wpColaDel(viejo); }).then(function(){
+    if(wpCache[viejo]){ wpCache[nuevo] = wpCache[viejo]; }
+    if(typeof cpRenombrar === 'function') cpRenombrar(viejo, nuevo);
+  });
 }
 
 // "2 photos waiting to upload" en la pantalla de pesos y en la de CAPA. La
-// cola es una sola; cada pantalla cuenta las suyas (C- son las de CAPA).
+// cola es una sola; cada pantalla cuenta las suyas (meta.kind 'capa').
 function wpAviso(){
   var pesos = document.getElementById('w-photo-pend');
   var capa  = document.getElementById('capa-photo-pend');
   if(!pesos && !capa) return;
   wpColaAll().then(function(items){
-    var esCapa = function(x){ return /^C-/.test(x.fileName || ''); };
+    var esCapa = function(x){ return /^C-/.test(x.fileName || '') || (x.meta && x.meta.kind === 'capa'); };
     _wpAvisoEn(pesos, items.filter(function(x){ return !esCapa(x); }));
     _wpAvisoEn(capa,  items.filter(esCapa));
   }).catch(function(){
@@ -357,13 +375,17 @@ function _wpAvisoEn(el, items){
   if(!el) return;
   if(!items.length){ el.hidden = true; el.textContent = ''; return; }
   var n = items.length;
-  // 'bad file name' en una de CAPA: la funcion de fotos todavia no se ha
-  // actualizado para aceptarlas (functions/index.js, NOMBRE)
-  var motivo = items.some(function(x){ return x.error === 'not configured' || x.error === 'bad file name'; })
-    ? ' · SharePoint is not connected yet for these photos'
-    : (navigator.onLine === false ? ' · no connection' : '');
-  el.textContent = n+' photo'+(n===1?'':'s')+' waiting to upload'+motivo;
+  // Lo que contesto SharePoint la ultima vez: asi se sabe por que no sube
+  var err = items.map(function(x){ return x.error; }).filter(Boolean)[0];
+  var motivo = navigator.onLine === false ? ' · no connection'
+    : err === 'not configured' ? ' · SharePoint is not connected yet'
+    : err ? ' · last answer: ' + err
+    : '';
+  el.textContent = n+' photo'+(n===1?'':'s')+' waiting to upload'+motivo+' · tap to retry';
   el.hidden = false;
+  el.setAttribute('role', 'button');
+  el.tabIndex = 0;
+  el.onclick = function(){ el.textContent = 'Uploading…'; wpSubir(); };
 }
 
 // Reintentos: al volver la señal, al volver a la app y cada dos minutos
@@ -480,8 +502,9 @@ function wpTraerX(fn){
       }
       if(x.s === 503) throw mal('Photos are not connected to SharePoint yet.', false, 503);
       if(x.s === 404) throw mal('Not uploaded yet: it is still on the device that took it.', true, 404);
-      // un nombre C- rechazado: la funcion de fotos aun no se desplego con CAPA
-      if(x.s === 400 && /^C-/.test(fn)) throw mal('SharePoint does not accept CAPA photos yet: the photo functions have to be deployed.', false, 400);
+      // un nombre C- rechazado (la funcion desplegada no lo acepta): el
+      // telefono que la tiene la sube como W-; se busca con ese nombre
+      if(x.s === 400 && /^C-/.test(fn)) return wpTraerX(fn.replace(/^C-/, 'W-')).then(function(u){ wpCache[fn] = u; return u; });
       if(x.s === 401) throw mal('Sign in again to load the photos.', false, 401);
       if(x.s === 429 || x.s >= 500) throw mal('SharePoint did not answer in time.', true, x.s);
       throw mal('The photo could not be loaded.', false, x.s);

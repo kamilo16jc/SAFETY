@@ -234,7 +234,9 @@ function cpAdjuntar(rec){
     }
     var b64 = f.b64 || (f.base && f.base.b64);
     if(!b64) return;
-    var fn = wpNombre(rec.capaDate).replace(/^W-/, 'C-');
+    // Mismo nombre que las fotos de peso (W-AAAAMMDD-xxxx.jpg): es el que la
+    // funcion de fotos ya acepta. Que es de CAPA lo dice meta.kind.
+    var fn = wpNombre(rec.capaDate);
     var marcada = !!(f.shapes && f.shapes.length);
     fotos.push(cpLimpio({fileName: fn, w: f.w, h: f.h, kb: Math.round(b64.length * 3 / 4 / 1024), note: f.note, marked: marcada}));
     wpCache[fn] = cpUri(b64);     // el PDF y el visor la encuentran ya
@@ -260,6 +262,26 @@ function cpLimpio(o){
   if(n) r.note = n;
   if(o.marked) r.marked = true;
   return r;
+}
+
+// Una foto atorada con nombre C- se subio como W- (weight-photo.js,
+// wpRenombrarCapa): el reporte que la nombra se actualiza aqui y en Firebase
+function cpRenombrar(viejo, nuevo){
+  if(typeof getCapa !== 'function') return;
+  var list = getCapa();
+  var tocados = list.filter(function(c){
+    return (c.photos || []).some(function(f){ return f.fileName === viejo; });
+  });
+  tocados.forEach(function(rec){
+    rec.photos.forEach(function(f){ if(f.fileName === viejo) f.fileName = nuevo; });
+  });
+  cpFotos.forEach(function(f){ if(f.fileName === viejo) f.fileName = nuevo; if(f.origen === viejo) f.origen = nuevo; });
+  if(!tocados.length) return;
+  saveCapaDB(list);
+  tocados.forEach(function(rec){
+    if(rec._fbId && window.saveToFirebaseAt) window.saveToFirebaseAt('capa', rec._fbId, rec);
+    else if(window.saveToFirebase) window.saveToFirebase('capa', rec);
+  });
 }
 
 // ---- Ver: el bloque de fotos en el visor de Search ----

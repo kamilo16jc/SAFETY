@@ -50,8 +50,8 @@ const OPTS_SEG = Object.assign({}, OPTS, { secrets: [CAPUTO_SA] });
 // El nombre lo arma la app (W-AAAAMMDD-xxxx.jpg) porque el registro de peso lo
 // guarda antes de que haya señal. Aqui solo se acepta si tiene esa forma: nada
 // de rutas, extensiones raras ni nombres que pisen otra cosa.
-// C-AAAAMMDD-xxxx.jpg son las fotos del Incident & CAPA report (4 dic 2026):
-// mismo camino, misma carpeta, otra etiqueta.
+// Las fotos del Incident & CAPA report (4 dic 2026) usan el mismo nombre W-
+// (meta.kind 'capa'); C- fue su nombre el primer dia y se sigue aceptando.
 const NOMBRE = /^[WC]-\d{8}-[a-z0-9]{8,24}\.jpg$/;
 
 // Una foto comprimida pesa 100-200 KB. 2 MB de base64 ya es una que no paso
@@ -116,7 +116,7 @@ exports.safetyPhotoUpload = onRequest(OPTS_SEG, async (req, res) => {
   // (decision del usuario, 2026-10-16). La etiqueta dice de donde vienen, y
   // NO se manda retestId: EnviroTrack descarta al leer las que no lo traen,
   // asi no le aparecen en sus retests.
-  const esCapa = fileName.charAt(0) === "C";
+  const esCapa = fileName.charAt(0) === "C" || m.kind === "capa";
   const etiqueta = (esCapa
     ? ["SAFETY CAPA",
        m.report ? corto(m.report, 30) : "",
