@@ -2858,6 +2858,73 @@ input.field.tgt{margin-bottom:0;text-align:right;font-variant-numeric:tabular-nu
 .wp-zoom{position:fixed;inset:0;z-index:1400;background:rgba(0,0,0,.88);display:flex;
   align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
 .wp-zoom img{max-width:100%;max-height:100%;border-radius:4px}
+
+/* Las fotos del Incident & CAPA report (js/modules/capa-photos.js) */
+.cp-hint{margin:-6px 0 0;font-size:12.5px;color:var(--dim);line-height:1.45}
+.cp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+.cp-item,.cp-add{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:8px;
+  border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
+.cp-img{position:relative;aspect-ratio:4/3;border-radius:6px;overflow:hidden;background:var(--surface2);
+  display:flex;align-items:center;justify-content:center}
+.cp-img img{width:100%;height:100%;object-fit:contain;cursor:zoom-in;display:block}
+.cp-wait{font-size:12px;color:var(--muted);padding:8px;text-align:center}
+.cp-num{position:absolute;top:6px;left:6px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;
+  background:rgba(0,0,0,.62);color:#fff;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.cp-tag{position:absolute;top:6px;right:6px;height:20px;padding:0 7px;border-radius:10px;
+  background:#ff3b30;color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center}
+.cp-note{height:36px;font-size:13px}
+.cp-acts{display:flex;gap:6px}
+.cp-item .cbtn,.cp-add .cbtn{border:1px solid var(--border);background:var(--surface);height:36px}
+.cp-item .cbtn:hover,.cp-add .cbtn:hover{background:var(--surface2)}
+.cp-mark{flex:1}
+.cp-del{width:36px;padding:0}
+.cp-add{justify-content:center;border-style:dashed;background:none;min-height:150px}
+.cp-addbtn{width:100%}
+.cp-count{font-size:11.5px;color:var(--dim);text-align:center}
+.cp-cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:11.5px;font-weight:600;color:var(--muted);vertical-align:middle}
+.cp-cnt svg{width:14px;height:14px}
+
+/* El editor para marcar la foto (js/modules/photo-markup.js): oscuro siempre,
+   como el de la camara, para que la foto sea lo que mas se ve */
+.pm{position:fixed;inset:0;z-index:9500;background:#0b0b0c;color:#fff;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select:none;user-select:none}
+.pm-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;flex-shrink:0}
+.pm-tit{font-size:15px;font-weight:600;color:#e8e8ea;text-align:center;flex:1}
+.pm-tb{height:38px;min-width:38px;padding:0 14px;border:0;border-radius:19px;background:rgba(255,255,255,.12);color:#fff;
+  font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.pm-tb:hover{background:rgba(255,255,255,.2)}
+.pm-tb.pm-ok{background:#0a84ff}
+.pm-tb.pm-ok:hover{background:#2f97ff}
+.pm-tb:focus-visible,.pm-ib:focus-visible,.pm-col:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pm-txt{display:flex;gap:8px;align-items:center;padding:0 10px 8px;flex-shrink:0}
+.pm-txt[hidden]{display:none}
+.pm-txtin{flex:1;min-width:0;height:40px;padding:0 14px;border:1px solid rgba(255,255,255,.25);border-radius:20px;
+  background:rgba(255,255,255,.08);color:#fff;font:inherit;font-size:16px;outline:none}
+.pm-txtin:focus{border-color:#0a84ff}
+.pm-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.pm-cv{display:block;touch-action:none;cursor:crosshair;box-shadow:0 0 0 1px rgba(255,255,255,.08);background:#222}
+.pm-hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:5px 12px;border-radius:14px;
+  background:rgba(0,0,0,.55);color:rgba(255,255,255,.88);font-size:12.5px;pointer-events:none;white-space:nowrap;max-width:92%;
+  overflow:hidden;text-overflow:ellipsis}
+.pm-hint.off{opacity:0;transition:opacity .2s}
+.pm-hint:empty{display:none}
+.pm-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;padding:10px 10px 12px;flex-shrink:0;
+  border-top:1px solid rgba(255,255,255,.08)}
+.pm-grp{display:flex;align-items:center;gap:4px}
+.pm-ib{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:54px;height:50px;
+  border:0;border-radius:12px;background:none;color:#cfcfd4;font:inherit;font-size:10.5px;font-weight:600;cursor:pointer}
+.pm-ib svg{width:22px;height:22px}
+.pm-ib:hover{background:rgba(255,255,255,.08);color:#fff}
+.pm-ib.on{background:rgba(255,255,255,.16);color:#fff}
+.pm-col{width:30px;height:30px;margin:0 2px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:var(--c);cursor:pointer;
+  box-shadow:inset 0 0 0 2px #0b0b0c}
+.pm-col.on{border-color:#fff;transform:scale(1.12)}
+@media (max-width:560px){
+  .pm-bar{gap:6px 10px}
+  .pm-ib{width:46px;height:46px;font-size:10px}
+  .pm-col{width:27px;height:27px}
+}
 .ninput{width:100%;height:42px;padding:0 12px;
   border:1px solid var(--border);border-bottom-color:var(--dim);
   border-radius:var(--radius-sm);background:var(--surface);color:var(--text);

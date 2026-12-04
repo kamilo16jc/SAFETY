@@ -2021,11 +2021,23 @@
           <span class="ib-v" id="capa-due-text"></span>
         </div>
       </section>
+
+      <!-- Fotos del incidente: se marcan al tomarlas (circulos, flechas, texto),
+           suben a SharePoint y salen en el PDF (js/modules/capa-photos.js) -->
+      <section class="ncard">
+        <div class="ncard-head"><span class="nstep">3</span>
+          <h2 class="ncard-title">Photos <span class="wp-opt">· optional</span></h2></div>
+        <p class="cp-hint">Take a photo of what was found. After taking it you can circle it, point to it with an arrow or write on it.</p>
+        <div class="cp-grid" id="capa-photos"></div>
+        <input type="file" id="capa-photo-cam" accept="image/*" capture="environment" hidden onchange="cpAlElegir(this)">
+        <input type="file" id="capa-photo-pick" accept="image/*" multiple hidden onchange="cpAlElegir(this)">
+        <div class="wp-pend" id="capa-photo-pend" hidden></div>
+      </section>
     </div>
 
     <div class="ncol">
       <section class="ncard">
-        <div class="ncard-head"><span class="nstep">3</span>
+        <div class="ncard-head"><span class="nstep">4</span>
           <h2 class="ncard-title">Investigation &amp; actions</h2></div>
 
         <label class="nfield">
@@ -2058,7 +2070,7 @@
       </section>
 
       <section class="ncard">
-        <div class="ncard-head"><span class="nstep">4</span><h2 class="ncard-title">Sign-off</h2></div>
+        <div class="ncard-head"><span class="nstep">5</span><h2 class="ncard-title">Sign-off</h2></div>
         <div class="ngrid-2">
           <label class="nfield">
             <span class="nlabel">Completed by <i>· print name</i></span>
@@ -2510,6 +2522,8 @@
 <script src="js/modules/label-read.js"></script>
 <script src="js/modules/phone-reader.js"></script>
 <script src="js/modules/weight-photo.js"></script>
+<script src="js/modules/photo-markup.js"></script>
+<script src="js/modules/capa-photos.js"></script>
 <script src="js/modules/seal.js"></script>
 <script src="js/modules/kpi.js"></script>
 <script src="js/modules/ops-dash.js"></script>

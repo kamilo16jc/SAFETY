@@ -65,6 +65,7 @@ function resetCapaForm(){
   updateCapaDue();
   capaCloseMsg(false);
   capaSaveLabel();
+  if(typeof cpReset === 'function') cpReset();
 }
 
 // El boton de guardar dice lo que va a hacer. "New report" se queda siempre a
@@ -151,6 +152,7 @@ function saveCapa(){
   var report = g('capa-report');
   var problem = g('capa-problem');
   if(!report){ toast('Enter a report number'); return; }
+  if(typeof cpOcupado === 'function' && cpOcupado()){ toast('Wait a moment: a photo is still processing'); return; }
   if(!capaSeverity){ toast('Select the severity'); return; }
   if(!problem){ toast('Describe the problem or deviation'); return; }
   // Cerrar un CAPA es decir que no vuelve a pasar y que alguien lo comprobo.
@@ -190,13 +192,17 @@ function saveCapa(){
   rec.verifiedBy   = g('capa-verified');
   rec.updatedBy    = currentUser?currentUser.name:'—';
   rec.updatedAt    = now;
+  // Las fotos: el registro se lleva los nombres y las notas; las imagenes se
+  // quedan en la cola del telefono hasta subir a SharePoint (capa-photos.js)
+  var nFotos = typeof cpAdjuntar === 'function' ? cpAdjuntar(rec) : 0;
 
   saveCapaDB(list);
   if(rec._fbId && window.saveToFirebaseAt) window.saveToFirebaseAt('capa', rec._fbId, rec);
   else if(window.saveToFirebase) window.saveToFirebase('capa', rec);
 
   logActivity('capa', capaEditingId?'CAPA report updated':'CAPA report created',
-    rec.reportNumber+' · '+(CAPA_SEV[rec.severity]||{}).label+(rec.product?' · '+rec.product:'')+(rec.lot?' · LOT '+rec.lot:''),
+    rec.reportNumber+' · '+(CAPA_SEV[rec.severity]||{}).label+(rec.product?' · '+rec.product:'')+(rec.lot?' · LOT '+rec.lot:'')+
+      (nFotos?' · '+nFotos+' photo'+(nFotos===1?'':'s'):''),
     currentUser?currentUser.name:'—');
 
   var wasEdit = !!capaEditingId;
@@ -240,6 +246,7 @@ function editCapa(id){
   updateCapaDue();
   capaCloseMsg(false);
   capaSaveLabel();
+  if(typeof cpCargar === 'function') cpCargar(rec);
   renderCapaList();      // marca en la tabla cual se esta editando
   document.getElementById('screen-capa').scrollTop = 0;
   window.scrollTo(0,0);

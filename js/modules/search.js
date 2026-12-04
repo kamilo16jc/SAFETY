@@ -538,7 +538,8 @@ function capaPanel(list){
   if(!list || !list.length) return '';
   var rows = list.map(function(c){
     return '<tr class="view-row" onclick="viewCapaReport('+c.id+')">'+
-      '<td class="mono code">'+esc(c.reportNumber||'—')+'</td>'+
+      '<td class="mono code">'+esc(c.reportNumber||'—')+
+        (c.photos&&c.photos.length?' <span class="cp-cnt" data-tip="'+c.photos.length+' photo'+(c.photos.length===1?'':'s')+'" aria-label="'+c.photos.length+' photos"><span data-icon="camera"></span>'+c.photos.length+'</span>':'')+'</td>'+
       '<td>'+(c.severity?'<span class="pill '+(SEV_CLS[c.severity]||'')+'">'+cap1(c.severity)+'</span>':'—')+'</td>'+
       '<td>'+(c.status?'<span class="pill '+(STT_CLS[c.status]||'')+'">'+cap1(c.status)+'</span>':'—')+'</td>'+
       '<td class="mono">'+esc(c.product||'—')+'</td>'+
@@ -620,7 +621,11 @@ function viewCapaReport(id){
     formBtnsModal('exportCapaPDF('+c.id+')', 'Official form')+
     (canEdit ? recIco('closeRecordModal();goTo(\'screen-capa\');editCapa('+c.id+')', 'note', 'Open to edit') : '');
 
-  openRecordModal('Incident &amp; CAPA · <span class="mono">'+esc(c.reportNumber||'')+'</span>', body, actions);
+  // Las fotos, si tiene: a la derecha como en los pesos (capa-photos.js)
+  var lado = typeof cpBloqueHTML==='function' ? cpBloqueHTML(c) : '';
+  if(lado) body = '<div class="rec-cols"><div class="rec-main">'+body+'</div><div class="rec-side">'+lado+'</div></div>';
+  openRecordModal('Incident &amp; CAPA · <span class="mono">'+esc(c.reportNumber||'')+'</span>', body, actions, lado ? {ancho:'wide'} : null);
+  if(lado && typeof wpCargarEn==='function') wpCargarEn(document.getElementById('rec-modal-body'));
 }
 
 function productPanel(p, q){

@@ -338,19 +338,32 @@ function wpSubir(){
     .then(function(){ _wpSubiendo = false; wpAviso(); });
 }
 
-// "2 photos waiting to upload" en la pantalla de pesos
+// "2 photos waiting to upload" en la pantalla de pesos y en la de CAPA. La
+// cola es una sola; cada pantalla cuenta las suyas (C- son las de CAPA).
 function wpAviso(){
-  var el = document.getElementById('w-photo-pend');
-  if(!el) return;
+  var pesos = document.getElementById('w-photo-pend');
+  var capa  = document.getElementById('capa-photo-pend');
+  if(!pesos && !capa) return;
   wpColaAll().then(function(items){
-    if(!items.length){ el.hidden = true; el.textContent = ''; return; }
-    var n = items.length;
-    var motivo = items.some(function(x){ return x.error === 'not configured'; })
-      ? ' · SharePoint is not connected yet'
-      : (navigator.onLine === false ? ' · no connection' : '');
-    el.textContent = n+' photo'+(n===1?'':'s')+' waiting to upload'+motivo;
-    el.hidden = false;
-  }).catch(function(){ el.hidden = true; });
+    var esCapa = function(x){ return /^C-/.test(x.fileName || ''); };
+    _wpAvisoEn(pesos, items.filter(function(x){ return !esCapa(x); }));
+    _wpAvisoEn(capa,  items.filter(esCapa));
+  }).catch(function(){
+    if(pesos) pesos.hidden = true;
+    if(capa) capa.hidden = true;
+  });
+}
+function _wpAvisoEn(el, items){
+  if(!el) return;
+  if(!items.length){ el.hidden = true; el.textContent = ''; return; }
+  var n = items.length;
+  // 'bad file name' en una de CAPA: la funcion de fotos todavia no se ha
+  // actualizado para aceptarlas (functions/index.js, NOMBRE)
+  var motivo = items.some(function(x){ return x.error === 'not configured' || x.error === 'bad file name'; })
+    ? ' · SharePoint is not connected yet for these photos'
+    : (navigator.onLine === false ? ' · no connection' : '');
+  el.textContent = n+' photo'+(n===1?'':'s')+' waiting to upload'+motivo;
+  el.hidden = false;
 }
 
 // Reintentos: al volver la señal, al volver a la app y cada dos minutos
@@ -426,7 +439,7 @@ function wpCargarEn(root){
   root.querySelectorAll('[data-wp]').forEach(function(el){
     var fn = el.getAttribute('data-wp');
     wpTraer(fn).then(function(uri){
-      el.innerHTML = '<img class="wp-img" src="'+uri+'" alt="Weight check photo" onclick="wpAmpliar(this.src)">';
+      el.innerHTML = '<img class="wp-img" src="'+uri+'" alt="'+esc(el.getAttribute('data-wp-alt') || 'Weight check photo')+'" onclick="wpAmpliar(this.src)">';
     }, function(msg){
       el.innerHTML = '<span class="rec-hint">'+esc(String(msg))+'</span>';
     });
@@ -458,7 +471,7 @@ function wpTraer(fn){
 function wpAmpliar(src){
   var z = document.createElement('div');
   z.className = 'wp-zoom';
-  z.innerHTML = '<img src="'+src+'" alt="Weight check photo">';
+  z.innerHTML = '<img src="'+src+'" alt="Photo">';
   z.onclick = function(){ z.remove(); };
   document.body.appendChild(z);
 }

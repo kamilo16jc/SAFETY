@@ -1,4 +1,4 @@
-// ===== NEXORA (SAFETY) — FOTOS DE LA VERIFICACION DE PESO =====
+// ===== NEXORA (SAFETY) — FOTOS DE LA VERIFICACION DE PESO Y DEL CAPA =====
 // Grupo de funciones "safety". Viven en el proyecto Firebase de EnviroTrack
 // (envirotrack-5173f) porque ese ya tiene el plan Blaze; el de SAFETY
 // (caputo-cheese) no lo tiene. Se despliegan solas, sin tocar las de
@@ -50,7 +50,9 @@ const OPTS_SEG = Object.assign({}, OPTS, { secrets: [CAPUTO_SA] });
 // El nombre lo arma la app (W-AAAAMMDD-xxxx.jpg) porque el registro de peso lo
 // guarda antes de que haya señal. Aqui solo se acepta si tiene esa forma: nada
 // de rutas, extensiones raras ni nombres que pisen otra cosa.
-const NOMBRE = /^W-\d{8}-[a-z0-9]{8,24}\.jpg$/;
+// C-AAAAMMDD-xxxx.jpg son las fotos del Incident & CAPA report (4 dic 2026):
+// mismo camino, misma carpeta, otra etiqueta.
+const NOMBRE = /^[WC]-\d{8}-[a-z0-9]{8,24}\.jpg$/;
 
 // Una foto comprimida pesa 100-200 KB. 2 MB de base64 ya es una que no paso
 // por la compresion, o algo que no es una foto.
@@ -114,11 +116,18 @@ exports.safetyPhotoUpload = onRequest(OPTS_SEG, async (req, res) => {
   // (decision del usuario, 2026-10-16). La etiqueta dice de donde vienen, y
   // NO se manda retestId: EnviroTrack descarta al leer las que no lo traen,
   // asi no le aparecen en sus retests.
-  const etiqueta = ["SAFETY weight check",
-    m.kind === "bag" ? "Bag LOT" : m.kind === "label" ? "Label" : "",
-    m.line ? "Line " + corto(m.line, 10) : "",
-    m.lot ? "LOT " + corto(m.lot, 40) : "",
-    m.by ? corto(m.by, 60) : ""].filter(Boolean).join(" · ");
+  const esCapa = fileName.charAt(0) === "C";
+  const etiqueta = (esCapa
+    ? ["SAFETY CAPA",
+       m.report ? corto(m.report, 30) : "",
+       m.lot ? "LOT " + corto(m.lot, 40) : "",
+       m.note ? corto(m.note, 80) : "",
+       m.by ? corto(m.by, 60) : ""]
+    : ["SAFETY weight check",
+       m.kind === "bag" ? "Bag LOT" : m.kind === "label" ? "Label" : "",
+       m.line ? "Line " + corto(m.line, 10) : "",
+       m.lot ? "LOT " + corto(m.lot, 40) : "",
+       m.by ? corto(m.by, 60) : ""]).filter(Boolean).join(" · ");
   try {
     const r = await llamarFlujo(url, {
       fileName: fileName,
