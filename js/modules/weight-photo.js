@@ -446,25 +446,46 @@ function wpCargarEn(root){
   });
 }
 function wpTraer(fn){
+  return wpTraerX(fn).catch(function(e){ throw (e && e.msg) || 'The photo could not be loaded.'; });
+}
+// Igual que wpTraer, pero el error dice tambien si vale la pena volver a
+// intentar: {msg, reintentar, status}. Lo usa el PDF del CAPA, que espera a
+// SharePoint con varios intentos (capa-photos.js, cpParaPdf).
+// SharePoint responde por un flujo de Power Automate que a veces tarda o falla
+// una vez: la funcion lo devuelve como 404, igual que una foto que no ha subido.
+var WP_ESPERA_MAX = 75000;   // la funcion corta a los 60 s; un poco mas aqui
+function wpTraerX(fn){
   if(wpCache[fn]) return Promise.resolve(wpCache[fn]);
+  var mal = function(msg, reintentar, status){ return {msg: msg, reintentar: !!reintentar, status: status || 0}; };
   return wpColaGet(fn).catch(function(){ return null; }).then(function(it){
     // Si todavia no subio, la tiene este telefono
     if(it && it.b64) return 'data:image/jpeg;base64,'+it.b64;
+    var ctl = window.AbortController ? new AbortController() : null;
+    var reloj = ctl ? setTimeout(function(){ ctl.abort(); }, WP_ESPERA_MAX) : null;
     return wpPase().then(function(h){ return fetch(WP_GET, {
-      method:'POST', headers:h, body: JSON.stringify({fileName:fn})
+      method:'POST', headers:h, body: JSON.stringify({fileName:fn}), signal: ctl ? ctl.signal : undefined
     }); }).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; });
-    }, function(){ throw 'No connection: the photo shows when you are online.'; })
+    }, function(){
+      throw (ctl && ctl.signal.aborted)
+        ? mal('SharePoint did not answer in time.', true)
+        : mal('No connection: the photo shows when you are online.', true);
+    })
     .then(function(x){
+      if(reloj) clearTimeout(reloj);
       if(x.s === 200 && x.j.ok && x.j.content){
         var u = 'data:image/jpeg;base64,'+x.j.content;
         wpCache[fn] = u;
         return u;
       }
-      if(x.s === 503) throw 'Photos are not connected to SharePoint yet.';
-      if(x.s === 404) throw 'Not uploaded yet: it is still on the device that took it.';
-      throw 'The photo could not be loaded.';
-    });
+      if(x.s === 503) throw mal('Photos are not connected to SharePoint yet.', false, 503);
+      if(x.s === 404) throw mal('Not uploaded yet: it is still on the device that took it.', true, 404);
+      // un nombre C- rechazado: la funcion de fotos aun no se desplego con CAPA
+      if(x.s === 400 && /^C-/.test(fn)) throw mal('SharePoint does not accept CAPA photos yet: the photo functions have to be deployed.', false, 400);
+      if(x.s === 401) throw mal('Sign in again to load the photos.', false, 401);
+      if(x.s === 429 || x.s >= 500) throw mal('SharePoint did not answer in time.', true, x.s);
+      throw mal('The photo could not be loaded.', false, x.s);
+    }, function(e){ if(reloj) clearTimeout(reloj); throw e; });
   });
 }
 // A pantalla completa; un toque la cierra

@@ -275,15 +275,158 @@ function cpBloqueHTML(c){
 }
 
 // ---- Para el PDF: cada foto con su imagen (o por que no se pudo traer) ----
-function cpParaPdf(c){
+// Pedido del usuario (4 dic 2026): el PDF salia sin fotos porque SharePoint no
+// alcanzaba a responder. Ahora se le da tiempo: cada foto se pide hasta 4
+// veces (esperando 3, 6 y 12 s entre intentos, y hasta 75 s cada intento),
+// de dos en dos, y la ventana de carga dice cuantas van. El PDF no se arma
+// hasta que todas llegaron o se agotaron los intentos.
+var CP_ESPERAS = [3000, 6000, 12000];
+var CP_A_LA_VEZ = 2;
+
+function cpDormir(ms){ return new Promise(function(ok){ setTimeout(ok, ms); }); }
+
+// Una foto, con paciencia. aviso(intento) cuando hay que volver a intentar.
+function cpTraerPaciente(fn, cancelado, aviso){
+  var n = 0;
+  var intentar = function(){
+    return wpTraerX(fn).catch(function(e){
+      e = e || {msg: 'The photo could not be loaded.'};
+      if(!e.reintentar || n >= CP_ESPERAS.length || (cancelado && cancelado())) throw e;
+      var espera = CP_ESPERAS[n++];
+      if(aviso) aviso(n + 1);
+      return cpDormir(espera).then(intentar);
+    });
+  };
+  return intentar();
+}
+
+// c: el reporte. progreso(listas, total, nota). previas: lo que ya se trajo
+// (al reintentar solo se piden las que fallaron).
+function cpParaPdf(c, progreso, cancelado, previas){
   var fotos = (c && c.photos) || [];
-  return Promise.all(fotos.map(function(f){
-    return wpTraer(f.fileName).then(function(uri){
+  var res = fotos.map(function(f, i){
+    var p = previas && previas[i];
+    return (p && !p.error) ? p : null;
+  });
+  var total = fotos.length;
+  var hechas = res.filter(Boolean).length;
+  var pend = [];
+  fotos.forEach(function(f, i){ if(!res[i]) pend.push(i); });
+  var avisar = function(nota){ if(progreso) progreso(hechas, total, nota || ''); };
+  avisar();
+  var una = function(i){
+    var f = fotos[i];
+    return cpTraerPaciente(f.fileName, cancelado, function(intento){
+      avisar('Photo ' + (i + 1) + ': SharePoint is slow, trying again (' + intento + ' of ' + (CP_ESPERAS.length + 1) + ')…');
+    }).then(function(uri){
       return cpImagen(uri).then(function(img){
         return {note: f.note || '', uri: uri, w: img.naturalWidth || f.w, h: img.naturalHeight || f.h};
       });
-    }).catch(function(msg){
-      return {note: f.note || '', error: typeof msg === 'string' ? msg : 'The photo could not be loaded.'};
+    }).catch(function(e){
+      var msg = (e && e.msg) || (typeof e === 'string' ? e : 'The photo could not be loaded.');
+      console.warn('CAPA PDF, foto ' + (i + 1) + ' (' + f.fileName + '):', msg, e && e.status);
+      return {note: f.note || '', error: msg};
+    }).then(function(x){
+      res[i] = x;
+      hechas++;
+      avisar();
     });
-  }));
+  };
+  // de dos en dos: el flujo de SharePoint no se ahoga con 10 a la vez
+  var sig = 0;
+  var trabajador = function(){
+    if(sig >= pend.length || (cancelado && cancelado())) return Promise.resolve();
+    var i = pend[sig++];
+    return una(i).then(trabajador);
+  };
+  var trabajadores = [];
+  for(var k = 0; k < Math.min(CP_A_LA_VEZ, pend.length); k++) trabajadores.push(trabajador());
+  return Promise.all(trabajadores).then(function(){
+    return res.map(function(x, i){ return x || {note: (fotos[i] || {}).note || '', error: 'Cancelled.'}; });
+  });
+}
+
+// ---- La ventana de carga del PDF ----
+// Se ve mientras se traen las fotos. Si alguna no llego, lo dice y deja
+// elegir: intentar otra vez, hacer el PDF sin ellas o cancelar.
+function cpCarga(titulo){
+  var el = document.createElement('div');
+  el.className = 'cpl';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', titulo);
+  el.innerHTML =
+    '<div class="cpl-box">' +
+      '<div class="cpl-head"><span class="cpl-spin" aria-hidden="true"></span><b class="cpl-tit">' + esc(titulo) + '</b></div>' +
+      '<div class="cpl-txt" aria-live="polite"></div>' +
+      '<div class="cpl-bar"><i></i></div>' +
+      '<div class="cpl-nota"></div>' +
+      '<ul class="cpl-errs" hidden></ul>' +
+      '<div class="cpl-acts"></div>' +
+    '</div>';
+  document.body.appendChild(el);
+  var q = function(s){ return el.querySelector(s); };
+  var cancel = false, modo = '';
+  var botones = function(lista, m){
+    modo = m || '';
+    var acts = q('.cpl-acts');
+    acts.innerHTML = '';
+    lista.forEach(function(b){
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'cbtn' + (b.primario ? ' cbtn-primary' : '');
+      x.textContent = b.t;
+      x.onclick = b.fn;
+      acts.appendChild(x);
+    });
+    var primero = acts.querySelector('.cbtn-primary') || acts.querySelector('button');
+    if(primero) primero.focus();
+  };
+  var ui = {
+    cancelado: function(){ return cancel; },
+    texto: function(t){ q('.cpl-txt').textContent = t; },
+    nota: function(t){ q('.cpl-nota').textContent = t || ''; },
+    girando: function(si){ el.classList.toggle('quieto', !si); },
+    progreso: function(n, total, nota){
+      ui.girando(true);
+      ui.texto('Loading photos from SharePoint · ' + n + ' of ' + total);
+      q('.cpl-bar i').style.width = (total ? Math.round(n * 100 / total) : 0) + '%';
+      ui.nota(nota);
+      q('.cpl-errs').hidden = true;
+      if(modo !== 'cargando') botones([{t: 'Cancel', fn: function(){ cancel = true; ui.cerrar(); }}], 'cargando');
+    },
+    fallas: function(res, acc){
+      ui.girando(false);
+      var malas = res.filter(function(x){ return x.error; }).length;
+      ui.texto(malas + ' of ' + res.length + ' photo' + (res.length === 1 ? '' : 's') + ' could not be loaded');
+      ui.nota('');
+      var ul = q('.cpl-errs');
+      ul.innerHTML = res.map(function(x, i){
+        return x.error ? '<li><b>Photo ' + (i + 1) + '</b> ' + esc(x.error) + '</li>' : '';
+      }).join('');
+      ul.hidden = false;
+      botones([
+        {t: 'Cancel', fn: acc.cancelar},
+        {t: 'Make PDF without them', fn: acc.sinEllas},
+        {t: 'Try again', primario: true, fn: acc.reintentar}
+      ]);
+    },
+    // En iPhone la hoja de compartir pide un toque reciente: despues de
+    // esperar a SharePoint, el PDF se entrega con este boton
+    listo: function(entregar){
+      ui.girando(false);
+      el.classList.add('ok');
+      ui.texto('The PDF is ready');
+      ui.nota('');
+      q('.cpl-bar i').style.width = '100%';
+      q('.cpl-errs').hidden = true;
+      botones([
+        {t: 'Close', fn: function(){ ui.cerrar(); }},
+        {t: 'Open PDF', primario: true, fn: function(){ ui.cerrar(); entregar(); }}
+      ]);
+    },
+    cerrar: function(){ if(el.parentNode) el.remove(); }
+  };
+  botones([{t: 'Cancel', fn: function(){ cancel = true; ui.cerrar(); }}], 'cargando');
+  return ui;
 }

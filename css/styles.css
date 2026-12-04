@@ -2884,6 +2884,32 @@ input.field.tgt{margin-bottom:0;text-align:right;font-variant-numeric:tabular-nu
 .cp-cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:11.5px;font-weight:600;color:var(--muted);vertical-align:middle}
 .cp-cnt svg{width:14px;height:14px}
 
+/* La ventana de carga del PDF del CAPA: espera las fotos de SharePoint */
+.cpl{position:fixed;inset:0;z-index:9400;background:rgba(15,20,25,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+.cpl-box{width:min(420px,100%);display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:var(--radius-lg);
+  background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.cpl-head{display:flex;align-items:center;gap:10px}
+.cpl-tit{font-size:16px;font-weight:700}
+.cpl-spin{width:20px;height:20px;border-radius:50%;border:2.5px solid var(--border);border-top-color:var(--accent);
+  animation:cplGira .8s linear infinite;flex-shrink:0}
+.cpl.quieto .cpl-spin{animation:none;border-top-color:var(--warn);border-color:var(--warn)}
+.cpl.ok .cpl-spin{animation:none;border-color:var(--pass)}
+@keyframes cplGira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cpl-spin{animation-duration:2.4s}}
+.cpl-txt{font-size:14px;color:var(--text)}
+.cpl-bar{height:6px;border-radius:3px;background:var(--surface2);overflow:hidden}
+.cpl-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s ease}
+.cpl.ok .cpl-bar i{background:var(--pass)}
+.cpl-nota{font-size:12.5px;color:var(--warn);min-height:0}
+.cpl-nota:empty{display:none}
+.cpl-errs{margin:0;padding:10px 12px 10px 28px;border-radius:var(--radius-sm);background:var(--fail-tint);
+  font-size:12.5px;color:var(--text);display:flex;flex-direction:column;gap:4px}
+.cpl-errs[hidden]{display:none}
+.cpl-errs b{color:var(--fail)}
+.cpl-acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.cpl-acts .cbtn{border:1px solid var(--border)}
+.cpl-acts .cbtn-primary{border-color:transparent}
+
 /* El editor para marcar la foto (js/modules/photo-markup.js): oscuro siempre,
    como el de la camara, para que la foto sea lo que mas se ve */
 .pm{position:fixed;inset:0;z-index:9500;background:#0b0b0c;color:#fff;display:flex;flex-direction:column;

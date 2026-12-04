@@ -40,20 +40,24 @@ function _capaPdfNombre(c){
   return (/^CAPA/i.test(n) ? n : 'CAPA_' + n) + '.pdf';
 }
 
-// Genera la forma de un reporte y la entrega (descarga; compartir en iPhone)
-function downloadCapaPdf(c){
-  // Las fotos se traen mientras se carga la plantilla (de este telefono si no
-  // han subido, o de SharePoint)
-  var fotos = (typeof cpParaPdf === 'function' && c.photos && c.photos.length) ? cpParaPdf(c) : Promise.resolve([]);
-  return Promise.all([pdfFormListo(CAPA_PDF_TPL), fotos]).then(function(r){
-    return PdfTemplate.render(r[0], capaPdfDatos(c), {title:'SQF 2.5.C.2 Incident & CAPA Report'}).then(function(doc){
-      if(r[1].length) capaPdfFotos(doc, c, r[1]);
-      return doc;
-    });
+// Arma la forma de un reporte -> {blob, nombre}. fotos: lo que devolvio
+// cpParaPdf (las fotos ya traidas), o nada si el reporte no tiene fotos.
+function capaPdfArmar(c, fotos){
+  return pdfFormListo(CAPA_PDF_TPL).then(function(tpl){
+    return PdfTemplate.render(tpl, capaPdfDatos(c), {title:'SQF 2.5.C.2 Incident & CAPA Report'});
   }).then(function(doc){
     if(doc.templateWarnings && doc.templateWarnings.length) console.warn('CAPA PDF:', doc.templateWarnings);
-    var nombre = _capaPdfNombre(c);
-    return _deliverFile(doc.output('blob'), nombre).then(function(){ return nombre; });
+    if(fotos && fotos.length) capaPdfFotos(doc, c, fotos);
+    return {blob: doc.output('blob'), nombre: _capaPdfNombre(c)};
+  });
+}
+
+// Genera la forma de un reporte y la entrega (descarga; compartir en iPhone).
+// Sin ventana de carga: trae las fotos con paciencia y arma el PDF.
+function downloadCapaPdf(c){
+  var fotos = (typeof cpParaPdf === 'function' && c.photos && c.photos.length) ? cpParaPdf(c) : Promise.resolve([]);
+  return fotos.then(function(f){ return capaPdfArmar(c, f); }).then(function(x){
+    return _deliverFile(x.blob, x.nombre).then(function(){ return x.nombre; });
   });
 }
 
@@ -133,15 +137,70 @@ function capaPdfSinFoto(doc, x, y, w, h, msg){
 
 // ---- El botón de la forma: en la pantalla de CAPA (el reporte abierto) y en
 // el visor de Search ----
+// Con fotos, primero se traen TODAS de SharePoint (ventana de carga con el
+// avance y reintentos) y solo despues se arma el PDF. Si alguna no llega, se
+// pregunta antes de hacer el PDF sin ella.
 function exportCapaPDF(id){
   var rec = getCapa().filter(function(c){ return String(c.id) === String(id); })[0];
   if(!rec){ toast('Report not found'); return; }
-  toast('Building form…');
-  return downloadCapaPdf(rec).then(function(nombre){
+  var quien = (typeof currentUser!=='undefined' && currentUser) ? currentUser.name : '';
+  var listo = function(nombre){
     toast('Form ready ✓');
-    logActivity('form', 'CAPA form generated', nombre, (typeof currentUser!=='undefined' && currentUser) ? currentUser.name : '');
-  }).catch(function(e){
-    console.error('downloadCapaPdf:', e);
-    toast('Could not build the form: ' + e.message);
+    logActivity('form', 'CAPA form generated', nombre, quien);
+  };
+  var fallo = function(e){
+    console.error('exportCapaPDF:', e);
+    toast('Could not build the form: ' + (e && e.message ? e.message : e));
+  };
+
+  if(!(rec.photos && rec.photos.length) || typeof cpParaPdf !== 'function' || typeof cpCarga !== 'function'){
+    toast('Building form…');
+    return downloadCapaPdf(rec).then(listo).catch(fallo);
+  }
+
+  // El boton de imprimir de Search deja una marca que dura 90 s: se toma
+  // ahora, que esperar a SharePoint puede tardar mas
+  var imprimir = typeof nxTomarImpresion === 'function' && nxTomarImpresion();
+  var t0 = Date.now();
+  var ui = cpCarga('Building the PDF');
+  var traidas = null;
+
+  return new Promise(function(fin){
+    var cargar = function(){
+      cpParaPdf(rec, ui.progreso, ui.cancelado, traidas).then(function(res){
+        traidas = res;
+        if(ui.cancelado()) return fin();
+        if(res.some(function(x){ return x.error; })){
+          ui.fallas(res, {
+            reintentar: cargar,
+            sinEllas: armar,
+            cancelar: function(){ ui.cerrar(); fin(); }
+          });
+          return;
+        }
+        armar();
+      }).catch(function(e){ ui.cerrar(); fallo(e); fin(); });
+    };
+    var armar = function(){
+      ui.girando(true);
+      ui.texto('Building the PDF…');
+      ui.nota('');
+      capaPdfArmar(rec, traidas).then(function(x){
+        if(ui.cancelado()) return fin();
+        var entregar = function(){
+          if(imprimir && typeof _nxImprimirHasta !== 'undefined') _nxImprimirHasta = Date.now() + 90000;
+          return _deliverFile(x.blob, x.nombre).then(function(){ listo(x.nombre); }, fallo).then(fin);
+        };
+        // en iPhone, si se espero, el PDF se abre con un toque (la hoja de
+        // compartir no sale sin uno reciente)
+        if(typeof _esIOS === 'function' && _esIOS() && !imprimir && Date.now() - t0 > 1500){
+          ui.listo(entregar);
+        } else {
+          ui.cerrar();
+          entregar();
+        }
+      }).catch(function(e){ ui.cerrar(); fallo(e); fin(); });
+    };
+    cargar();
   });
 }
