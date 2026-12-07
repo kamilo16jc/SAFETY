@@ -66,13 +66,19 @@ function downloadGmpPdf(g, temps){
 
 // ---- El botón de la forma (Search, en la fila de cada GMP): ese registro,
 // con las lecturas de Temp & Humidity de su día y turno ----
+function _gmpTurnoValido(n){ return n === 1 || n === 2; }
+function _gmpTempsDelDia(dia){
+  return (getDB().temps || []).filter(function(t){ return String(t.date || '').slice(0,10) === dia; });
+}
+
 function sendGmpForm(id){
   var g = (getDB().gmps || []).filter(function(x){ return String(x.id) === String(id); })[0];
   if(!g){ toast('GMP audit not found'); return; }
   var dia = String(g.date || '').slice(0,10);
-  var temps = (getDB().temps || []).filter(function(t){
-    return (!dia || String(t.date || '').slice(0,10) === dia) && (g.shift == null || t.shift === g.shift);
-  });
+  // Una auditoria guardada sin turno (0 o vacio) no sabe de que turno son sus
+  // temperaturas: se pregunta una vez y se guarda en la auditoria.
+  if(!_gmpTurnoValido(g.shift)) return _gmpPedirTurno(g);
+  var temps = _gmpTempsDelDia(dia).filter(function(t){ return t.shift === g.shift; });
   toast('Building form…');
   return downloadGmpPdf(g, temps).then(function(nombre){
     toast('Form ready ✓');
@@ -81,4 +87,47 @@ function sendGmpForm(id){
     console.error('downloadGmpPdf:', e);
     toast('Could not build the form: ' + e.message);
   });
+}
+
+function _gmpTurnoTxt(n){ return n === 1 ? '1st' : '2nd'; }
+
+function _gmpPedirTurno(g){
+  var dia = String(g.date || '').slice(0,10);
+  if(typeof canEditRecords === 'function' && !canEditRecords()){
+    toast('This audit has no shift. Ask a supervisor to set it so the form gets its temperatures.');
+    return;
+  }
+  var turnos = [];
+  _gmpTempsDelDia(dia).forEach(function(t){
+    if(_gmpTurnoValido(t.shift) && turnos.indexOf(t.shift) < 0) turnos.push(t.shift);
+  });
+  // El que tiene temperaturas ese dia va primero
+  var primero = turnos.length === 1 ? turnos[0] : 1, segundo = primero === 1 ? 2 : 1;
+  var fecha = typeof fmtDate === 'function' ? fmtDate(dia) : dia;
+  showGuardModal({
+    title: 'This GMP audit was saved without a shift',
+    detail: fecha + ' · ' + (turnos.length === 1 ? 'Temperatures recorded that day: ' + _gmpTurnoTxt(turnos[0]) + ' shift'
+                         : turnos.length ? 'Temperatures recorded that day: both shifts'
+                         : 'No temperatures recorded that day'),
+    ask: 'Which shift was it? It is saved on the audit and the form prints that shift\'s temperatures.',
+    primaryLabel: _gmpTurnoTxt(primero) + ' shift',   onPrimary:   function(){ _gmpPonerTurno(g.id, primero); },
+    secondaryLabel: _gmpTurnoTxt(segundo) + ' shift', onSecondary: function(){ _gmpPonerTurno(g.id, segundo); }
+  });
+}
+
+// Guarda el turno en la auditoria (mismo documento) y arma la forma
+function _gmpPonerTurno(id, n){
+  closeDupModal();
+  var db = getDB();
+  var r = (db.gmps || []).filter(function(x){ return String(x.id) === String(id); })[0];
+  if(!r || !_gmpTurnoValido(n)) return;
+  r.shift = n;
+  r.editedAt = localISOStr();
+  saveDB(db, 'gmps');
+  if(r._fbId && window.saveToFirebaseAt) window.saveToFirebaseAt('gmps', r._fbId, r);
+  else if(window.saveToFirebase) window.saveToFirebase('gmps', r);
+  logActivity('gmp', 'GMP audit shift set', String(r.date || '').slice(0,10) + ' · ' + _gmpTurnoTxt(n) + ' shift',
+              (typeof currentUser !== 'undefined' && currentUser) ? currentUser.name : '');
+  if(typeof searchDone !== 'undefined' && searchDone && typeof renderSearch === 'function') renderSearch();
+  return sendGmpForm(id);
 }

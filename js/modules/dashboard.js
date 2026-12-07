@@ -510,11 +510,13 @@ function setGmpItem(btn){
     if(n) n.focus();
   }
 }
+// Sin turno = null (nunca 0): una auditoria sin turno no encuentra sus
+// temperaturas en la forma.
 function setGmpShift(n){
-  gmpShift=n;
+  gmpShift = (n === 1 || n === 2) ? n : null;
   var caja = document.getElementById('gmp-shift');
   if(!caja) return;
-  caja.querySelectorAll('.seg').forEach(function(b,i){ b.classList.toggle('on', i === n-1); });
+  caja.querySelectorAll('.seg').forEach(function(b,i){ b.classList.toggle('on', i === gmpShift-1); });
 }
 
 // Dejar la hoja en blanco sin salir de la pantalla: pasa cuando se empieza a
@@ -538,6 +540,15 @@ function clearGmp(){
 }
 function gv(id){var e=document.getElementById(id);return e?e.value:'';}
 function saveGmp(){
+  // Como en Temp & Humidity: sin turno no se guarda. La forma toma las
+  // temperaturas del dia y turno de la auditoria (1 dic se guardo una con turno 0).
+  if(gmpShift !== 1 && gmpShift !== 2){
+    toast('Select a shift');
+    var caja = document.getElementById('gmp-shift');
+    if(caja && caja.scrollIntoView) caja.scrollIntoView({block:'center'});
+    return;
+  }
+  if(!gv('gmp-date')){ toast('Select a date'); return; }
   var db=getDB();
   db.gmps.push({
     id:newRecordId(), date:gv('gmp-date'), location:gv('gmp-loc'),
@@ -556,7 +567,7 @@ function saveGmp(){
   gmpAnswers={}; gmpNotes={}; gmpShift=null;
   ['gmp-loc','gmp-comments','gmp-completed','gmp-verified'].forEach(function(id){document.getElementById(id).value='';});
   // temp fields now in Temp & Humidity module
-  setGmpShift(0);
+  setGmpShift(null);
   renderGmpList();
   toast('GMP record saved!');
 }
