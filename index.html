@@ -408,6 +408,39 @@
   <datalist id="sk-product-list"></datalist>
 </div>
 
+<div class="screen" id="screen-labels">
+  <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
+  <div class="form-title">Sample Labels</div>
+
+  <div class="sheet-bar">
+    <div class="sb-field"><label for="lb-date">Sample date</label>
+      <input type="date" class="field" id="lb-date" onchange="lbFecha()"></div>
+    <div class="sb-field"><label for="lb-prod">Product #</label>
+      <input class="field" id="lb-prod" placeholder="One or more, then Enter" list="lb-product-list" autocomplete="off"
+             autocapitalize="characters"
+             onkeydown="if(event.key==='Enter'){event.preventDefault();lbAgregar();}"></div>
+    <div class="sb-field"><label>&nbsp;</label>
+      <button class="btn-solid" aria-label="Add to the label" title="Add to the label" onclick="lbAgregar()"><span data-icon="plus"></span></button></div>
+    <span class="sb-gap"></span>
+    <div class="sb-field"><label>&nbsp;</label>
+      <button class="btn-ghost" onclick="lbVaciar()" title="Start a new label">Clear</button></div>
+    <div class="sb-field"><label>&nbsp;</label>
+      <button class="btn-solid" id="lb-print" onclick="lbImprimir()" title="Print the label"><span data-icon="print"></span>Print</button></div>
+  </div>
+
+  <div class="legend">
+    <div>One label for the whole box: the Caputo logo, the date and every sample with its product #, description,
+      LOT, Order and PO, on a letter sheet. Nothing is saved: it only prints.</div>
+    <div>LOT, Order and PO come from Sample Analysis: the sample of that product on the sample date. If there was none
+      that day, the last one before it (shown in <span class="pill warn">amber</span>). You can fix any cell before printing.</div>
+    <div><span class="pill warn">No LOT</span> The product has no sample in Sample Analysis: type its LOT.</div>
+  </div>
+
+  <div class="kpi-row" id="lb-kpis"></div>
+  <div id="lb-sheet"></div>
+  <datalist id="lb-product-list"></datalist>
+</div>
+
 <div class="screen" id="screen-coastatus">
   <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
   <div class="form-title">Status</div>
@@ -2512,6 +2545,7 @@
 <script src="js/modules/coa.js"></script>
 <script src="js/modules/coa-log.js"></script>
 <script src="js/modules/stock.js"></script>
+<script src="js/modules/labels.js"></script>
 <script src="js/modules/raw.js"></script>
 <script src="js/modules/renumber.js"></script>
 <script src="js/modules/grilling.js"></script>

@@ -24,6 +24,7 @@ var MODULES = [
       {screen:'screen-analysis',  name:'Sample Analysis',  icon:'clipboard', color:'#047857'},
       {screen:'screen-yeast',     name:'Yeast & Mold',     icon:'clock', color:'#a16207'},
       {screen:'screen-lab',       name:'Lab Samples',      icon:'droplet', color:'#0369a1'},
+      {screen:'screen-labels',    name:'Sample Labels',    icon:'tag', color:'#0e7490'},
       {screen:'screen-grilling',  name:'Grilling Cheese',  icon:'thermo', color:'#b45309'},
       {screen:'screen-raw',       name:'Raw Analysis',     icon:'box', color:'#7c3aed'},
       {screen:'screen-dry',       name:'Dry 1935',         icon:'sun', color:'#a16207'},

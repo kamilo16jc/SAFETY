@@ -3500,3 +3500,6 @@ body.ui-fluent .nfield input.ninput[readonly]:focus{border-color:var(--border);b
   .ops-dos{grid-template-columns:1fr}
   .sheet-bar .sb-icos{min-height:0}
 }
+
+/* Sample Labels: en la PC el producto y la descripcion con ancho comodo; en el telefono, lo que quepa */
+@media (min-width:768px){ #lb-prod{min-width:240px} #lb-sheet input.cell.lb-desc{min-width:260px} }

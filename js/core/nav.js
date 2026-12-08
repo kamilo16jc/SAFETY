@@ -87,6 +87,7 @@ function goTo(id){
   if(id==='screen-opsreports') initOpsReports();
   if(id==='screen-samplelist') initSampleList();
   if(id==='screen-lab') initLab();
+  if(id==='screen-labels') initLabels();
   if(id==='screen-analysis') initAnalysis();
   if(id==='screen-yeast') initYeast();
   if(id==='screen-coa') initCoa();
@@ -181,6 +182,7 @@ var CRUMBS = {
   'screen-opsreports':['Operations', 'Search'],
   'screen-samplelist':['Capture', 'List Samples'],
   'screen-lab':      ['Capture', 'Lab Samples'],
+  'screen-labels':   ['Laboratory', 'Sample Labels'],
   'screen-analysis': ['Capture', 'Sample Analysis'],
   'screen-yeast':    ['Capture', 'Yeast & Mold'],
   'screen-raw':      ['Capture', 'Raw Analysis'],

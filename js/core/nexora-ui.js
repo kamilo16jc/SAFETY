@@ -16,6 +16,7 @@ var NX_SCREEN_NOTES={
  'screen-analysis':'Capture moisture, fat, pH and microbiological results.',
  'screen-yeast':'Track incubation dates, plate readings and pending samples.',
  'screen-lab':'Organize samples and their laboratory workflow.',
+ 'screen-labels':'One label for the box of samples to the customer: type the product numbers and print.',
  'screen-raw':'Record incoming material checks and plate results.',
  'screen-dry':'Manage samples and quality results for Dry 1935.',
  'screen-formag':'Keep Formag sample records in one workspace.',
