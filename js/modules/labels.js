@@ -10,8 +10,14 @@
 // dia no hubo, la mas reciente antes). Se pueden corregir en la fila; lo que se
 // corrige a mano ya no se toca al cambiar la fecha. La lista se queda en el
 // equipo hasta tocar Clear (nada escrito se pierde).
+//
+// 7 dic 2026: el Order y el PO que la muestra no trae salen de COA Orders (solo
+// se leen, no se escribe nada): la orden ligada a la muestra, la de su numero
+// de Order, o la orden que lleva ese producto y cubre su dia de produccion (o
+// su LOT). Si hay varias, la casilla Order ofrece la lista y al escoger una
+// entra su PO.
 
-var lbFilas = [];            // {num, name, lot, order, po, from, man:{campo:1}}
+var lbFilas = [];            // {num, name, lot, order, po, from, prod, varias, man:{campo:1}}
 var LB_DIAS_ATRAS = 30;      // una muestra mas vieja que esto no es la de la caja
 
 function lbNum(v){ return (typeof normNumber === 'function') ? normNumber(v) : String(v || '').trim().toUpperCase(); }
@@ -25,12 +31,61 @@ function initLabels(){
     lbFilas = b.v.filas;
     if(d) d.value = b.v.fecha || localDateStr();
   } else if(d && !d.value) d.value = localDateStr();
+  // una orden subida a COA Orders despues de armar la lista: su Order y PO entran
+  lbFilas.forEach(lbCompletarOrden);
+  lbGuardar();
   renderLabels();
 }
 
 function lbGuardar(){
   if(lbFilas.length) nxBorradorPoner('labels', {v:{filas:lbFilas, fecha:lbDia()}});
   else nxBorradorQuitar('labels');
+}
+
+// ---- Order y PO de COA Orders (solo se leen) ----
+// Las ordenes que llevan el producto y cubren ese dia de produccion o ese LOT;
+// las abiertas y las del dia primero
+function lbOrdenesCon(num, dia, lot){
+  if(typeof getOrders !== 'function') return [];
+  num = lbNum(num);
+  lot = String(lot || '').trim();
+  return getOrders().filter(function(o){
+    if((o.products || []).map(lbNum).indexOf(num) < 0) return false;
+    var porDia = !!dia && typeof orCubreDia === 'function' && orCubreDia(o, dia);
+    var porLot = !!lot && typeof orLots === 'function' && orLots(o).length > 0 && orLotCoincide(o, lot);
+    return porDia || porLot;
+  }).sort(function(a, b){
+    return ((a.closed ? 1 : 0) - (b.closed ? 1 : 0)) ||
+           ((typeof orCubreDia === 'function' && orCubreDia(a, dia) ? 0 : 1) - (typeof orCubreDia === 'function' && orCubreDia(b, dia) ? 0 : 1)) ||
+           String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+}
+// q: {num, dia, lot, order, orderId}. Lo escrito en la muestra manda; lo que
+// falta sale de su orden. varias = cuantas ordenes podrian ser (sin escoger)
+function lbOrdenDe(q){
+  var num = lbNum(q.num), escrito = String(q.order || '').trim(), o = null, varias = 0;
+  if(q.orderId != null && q.orderId !== '' && typeof orderById === 'function') o = orderById(q.orderId);
+  if(!o && escrito && typeof orderByNumber === 'function') o = orderByNumber(escrito, num);
+  if(!o && !escrito){
+    var c = lbOrdenesCon(num, q.dia, q.lot);
+    if(c.length === 1) o = c[0];
+    else if(c.length > 1){
+      var lot = String(q.lot || '').trim();
+      var conLot = lot ? c.filter(function(x){ return orLots(x).length > 0 && orLotCoincide(x, lot); }) : [];
+      if(conLot.length === 1) o = conLot[0]; else varias = c.length;
+    }
+  }
+  return {order: escrito || (o ? String(o.order || '') : ''), po: String(q.po || '').trim() || (o ? String(o.po || '') : ''), varias: varias};
+}
+// Llena el Order y el PO que falten en la fila (lo escrito a mano no se toca)
+function lbCompletarOrden(f){
+  var man = f.man || {};
+  if(man.order && man.po) return f;
+  var r = lbOrdenDe({num:f.num, dia:f.prod || f.from || lbDia(), lot:f.lot, order:f.order, po:f.po});
+  if(!man.order && !String(f.order || '').trim()) f.order = r.order;
+  if(!man.po && !String(f.po || '').trim()) f.po = r.po;
+  f.varias = String(f.order || '').trim() ? 0 : r.varias;
+  return f;
 }
 
 // Las muestras de ese producto: las de la fecha o, si no hubo, las del ultimo
@@ -49,13 +104,24 @@ function lbMuestras(num, dia){
   lista.filter(function(a){ return String(a.date).slice(0, 10) === ultimo; })
     .sort(function(a, b){ return (+a.seq || 0) - (+b.seq || 0); })
     .forEach(function(a){
-      var m = {lot:(typeof analysisLot === 'function' ? analysisLot(a) : a.lot) || '', order:a.order || '', po:a.po || '',
-               from:ultimo, cheese:a.cheese || ''};
+      var lot = (typeof analysisLot === 'function' ? analysisLot(a) : a.lot) || '';
+      var prod = String(a.prodDate || a.date || '').slice(0, 10);
+      var r = lbOrdenDe({num:num, dia:prod, lot:lot, order:a.order, orderId:a.orderId, po:a.po});
+      var m = {lot:lot, order:r.order, po:r.po, varias:r.varias, from:ultimo, prod:prod, cheese:a.cheese || ''};
       var k = m.lot + '|' + m.order + '|' + m.po;
       if(visto[k]) return;
       visto[k] = 1; out.push(m);
     });
   return out;
+}
+
+// Las filas de un producto: una por muestra; sin muestra, una con el Order y el
+// PO de la orden de COA Orders que lo lleva ese dia (si hay una sola)
+function lbFilasDe(num, nombre, ms){
+  if(!ms.length) return [lbCompletarOrden({num:num, name:nombre, lot:'', order:'', po:'', from:'', prod:'', man:{}})];
+  return ms.map(function(m){
+    return {num:num, name:nombre, lot:m.lot, order:m.order, po:m.po, varias:m.varias, from:m.from, prod:m.prod, man:{}};
+  });
 }
 
 // Agrega lo escrito: uno o varios numeros separados por espacio, coma o renglon
@@ -72,11 +138,11 @@ function lbAgregar(){
     var ms = lbMuestras(num, dia);
     if(!p && !ms.length){ avisos.push('No product ' + num); return; }
     var nombre = (p && p.name) || (ms[0] && ms[0].cheese) || '';
-    if(!ms.length){
-      lbFilas.push({num:num, name:nombre, lot:'', order:'', po:'', from:'', man:{}});
-      avisos.push(num + ': no sample in Sample Analysis, type its LOT');
-    } else ms.forEach(function(m){
-      lbFilas.push({num:num, name:nombre, lot:m.lot, order:m.order, po:m.po, from:m.from, man:{}});
+    var nuevas = lbFilasDe(num, nombre, ms);
+    if(!ms.length) avisos.push(num + ': no sample in Sample Analysis, type its LOT');
+    nuevas.forEach(function(f){
+      if(f.varias) avisos.push(num + ': ' + f.varias + ' COA orders have it, pick one in Order');
+      lbFilas.push(f);
     });
     puestos++;
   });
@@ -94,9 +160,7 @@ function lbFecha(){
     var tocada = Object.keys(f.man || {}).length;
     if(tocada || hechos[f.num]){ if(tocada) nuevas.push(f); return; }
     hechos[f.num] = 1;
-    var ms = lbMuestras(f.num, dia);
-    if(!ms.length) nuevas.push({num:f.num, name:f.name, lot:'', order:'', po:'', from:'', man:{}});
-    else ms.forEach(function(m){ nuevas.push({num:f.num, name:f.name, lot:m.lot, order:m.order, po:m.po, from:m.from, man:{}}); });
+    lbFilasDe(f.num, f.name, lbMuestras(f.num, dia)).forEach(function(x){ nuevas.push(x); });
   });
   lbFilas = nuevas;
   lbGuardar();
@@ -141,6 +205,29 @@ function lbKpis(){
 function lbTecleo(el, i, campo){
   lbCampo(i, campo, el.value);
   if(campo === 'lot'){ el.classList.toggle('or-check', !el.value.trim()); lbKpis(); }
+  // Un Order de COA Orders (escrito o escogido de la lista) trae su PO, salvo
+  // que el PO se haya escrito a mano
+  if(campo === 'order'){
+    var f = lbFilas[i];
+    el.classList.toggle('or-check', !el.value.trim() && !!(f && f.varias));
+    var o = (f && el.value.trim() && typeof orderByNumber === 'function') ? orderByNumber(el.value, f.num) : null;
+    if(o && o.po && !(f.man || {}).po){
+      f.po = String(o.po);
+      var tr = el.closest('tr'), po = tr && tr.querySelector('input[data-c="po"]');
+      if(po) po.value = f.po;
+      lbGuardar();
+    }
+  }
+}
+
+// Las ordenes de COA Orders que podrian ser de esa fila, para escoger en Order
+function lbListaOrdenes(f, i){
+  var c = lbOrdenesCon(f.num, f.prod || f.from || lbDia(), f.lot);
+  if(!c.length) return '';
+  return '<datalist id="lb-ord-' + i + '">' + c.map(function(o){
+    return '<option value="' + esc(o.order || '') + '">' + esc((o.po ? 'PO ' + o.po : 'No PO') + (o.customer ? ' · ' + o.customer : '') +
+      (typeof orFechasTexto === 'function' && orFechasTexto(o) ? ' · ' + orFechasTexto(o) : '')) + '</option>';
+  }).join('') + '</datalist>';
 }
 
 function renderLabels(){
@@ -153,9 +240,9 @@ function renderLabels(){
     return;
   }
   var dia = lbDia();
-  var celda = function(i, campo, v, extra, estilo){
-    return '<td><input class="cell' + (extra || '') + '" value="' + esc(v || '') + '" autocomplete="off"' +
-      (estilo ? ' style="' + estilo + '"' : '') + ' oninput="lbTecleo(this,' + i + ',\'' + campo + '\')"></td>';
+  var celda = function(i, campo, v, extra, mas){
+    return '<td><input class="cell' + (extra || '') + '" data-c="' + campo + '" value="' + esc(v || '') + '" autocomplete="off"' +
+      (mas || '') + ' oninput="lbTecleo(this,' + i + ',\'' + campo + '\')"></td>';
   };
   host.innerHTML =
     '<div class="sheet-wrap"><table class="sheet"><thead><tr>'+
@@ -169,7 +256,8 @@ function renderLabels(){
         '<td class="mono"><b>' + esc(f.num) + '</b></td>'+
         celda(i, 'name', f.name, ' lb-desc') +
         celda(i, 'lot', f.lot, f.lot ? '' : ' or-check') +
-        celda(i, 'order', f.order) +
+        celda(i, 'order', f.order, (!f.order && f.varias) ? ' or-check' : '',
+              ' list="lb-ord-' + i + '"' + ((!f.order && f.varias) ? ' placeholder="Pick the order" title="' + f.varias + ' COA orders have this product"' : '')) +
         celda(i, 'po', f.po) +
         '<td class="soft" title="' + (f.from ? (vieja ? 'No sample on the chosen date: this is the last one before it' : 'From the Sample Analysis of this date')
                                              : 'No sample in Sample Analysis') + '">'+
@@ -178,7 +266,8 @@ function renderLabels(){
           'aria-label="Take ' + esc(f.num) + ' off the label"><span data-icon="close"></span></button></td>'+
       '</tr>';
     }).join('')+
-    '</tbody></table></div>';
+    '</tbody></table></div>' +
+    lbFilas.map(lbListaOrdenes).join('');
   renderIcons(host);
 }
 
@@ -275,7 +364,11 @@ function lbPdf(){
 function lbImprimir(){
   if(!lbFilas.length){ toast('Add the products of the box first'); return; }
   var faltan = lbFilas.filter(function(f){ return !f.lot; }).length;
-  if(faltan && !confirm(faltan + (faltan === 1 ? ' sample has' : ' samples have') + ' no LOT. Print anyway?')) return;
+  var sinOrden = lbFilas.filter(function(f){ return !String(f.order || '').trim() && f.varias; }).length;
+  var falta = [];
+  if(faltan) falta.push(faltan + (faltan === 1 ? ' sample has' : ' samples have') + ' no LOT');
+  if(sinOrden) falta.push(sinOrden + (sinOrden === 1 ? ' sample has' : ' samples have') + ' several COA orders and none picked');
+  if(falta.length && !confirm(falta.join('. ') + '. Print anyway?')) return;
   var nombre = 'Samples_' + lbDia() + '.pdf';
   var n = lbFilas.length;
   toast('Building the label…');
