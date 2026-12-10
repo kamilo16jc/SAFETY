@@ -96,8 +96,7 @@ function buildLabEmail(m, cfg, now) {
     '<tr><td style="padding:30px 40px 0;font-size:14px;line-height:1.7;color:' + BODY + '">Thank you,</td></tr>' +
     '<tr><td style="padding:18px 40px 0;font-size:14px;line-height:1.55">' + signature + "</td></tr>" +
     '<tr><td style="padding:30px 40px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%"><tr>' +
-    '<td valign="bottom" style="vertical-align:bottom;font-size:11px;color:#a3a9ad">Attached: ' + esc(m.fileName || "") + "</td>" +
-    '<td valign="bottom" align="right" style="vertical-align:bottom;text-align:right;font-size:10px;letter-spacing:1.4px;color:#b5babd;font-weight:600">NEXORA</td></tr></table></td></tr>' +
+    '<td valign="bottom" style="vertical-align:bottom;font-size:11px;color:#a3a9ad">Attached: ' + esc(m.fileName || "") + "</td></tr></table></td></tr>" +
     "</table></td></tr></table></body></html>";
   return { subject: subject.slice(0, 250), html };
 }
