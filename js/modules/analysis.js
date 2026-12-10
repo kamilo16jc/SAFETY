@@ -31,16 +31,21 @@ function initAnalysis(){
 // Número de la muestra: CADA DIA EMPIEZA EN 1 (pedido del usuario, 11 nov
 // 2026). Sigue al ULTIMO que se guardo ese dia, no al mayor: si QA pone el 10
 // en la fila nueva, el siguiente es el 11 aunque haya numeros mas altos.
+// Las filas que vinieron del Excel del equipo (origin 'excel', 10 dic 2026)
+// tienen el # de la hoja: no entran en el orden de captura, pero su # ya esta
+// ocupado, asi que el que sigue va despues del mas alto de ellas.
+function anDelExcel(a){ return !!(a && a.origin === 'excel'); }
 function nextAnalysisSeq(day){
   var d = String(day||localDateStr()).slice(0,10);
-  var ultimo = null;
+  var ultimo = null, excel = 0;
   getAnalyses().forEach(function(a){
     if(a.stockOf != null || String(a.date||'').slice(0,10)!==d || !(+a.seq>0)) return;
+    if(anDelExcel(a)){ excel = Math.max(excel, +a.seq); return; }
     if(!ultimo) { ultimo = a; return; }
     var ka = String(a.createdAt||''), ku = String(ultimo.createdAt||'');
     if(ka>ku || (ka===ku && (+a.id||0)>(+ultimo.id||0))) ultimo = a;
   });
-  return ultimo ? (+ultimo.seq)+1 : 1;
+  return Math.max(ultimo ? (+ultimo.seq)+1 : 1, excel+1);
 }
 
 // El numero que lleva la fila nueva: el que se escribio, o el que sigue ese dia
@@ -345,9 +350,12 @@ function anRowHTML(a, i){
   // (js/modules/renumber.js). Sin data-f: el boton Save de la fila no lo toca.
   return '<tr>'+
     '<td class="rn"><input class="cell an-seq" inputmode="numeric" value="'+esc(a.seq||'')+'" '+
-      'aria-label="Analysis number" title="Change the number: the ones entered after it follow the count" '+
-      'onchange="anSeqEdit('+a.id+',this)"></td>'+
-    '<td class="soft">'+esc(fmtDate(a.date))+'</td>'+
+      'aria-label="Analysis number" '+(anDelExcel(a)
+        ? 'readonly title="This row comes from the COA Sample Analysis Excel: change the number there"'
+        : 'title="Change the number: the ones entered after it follow the count" onchange="anSeqEdit('+a.id+',this)"')+
+      '></td>'+
+    '<td class="soft">'+esc(fmtDate(a.date))+(anDelExcel(a)
+      ? ' <span class="tag" title="Copied from the COA Sample Analysis Excel">Excel</span>' : '')+'</td>'+
     '<td class="code">'+esc(a.product||'—')+'</td>'+
     '<td class="wide">'+esc(a.cheese||'—')+'</td>'+
     '<td class="soft">'+(a.customer ? esc(a.customer)

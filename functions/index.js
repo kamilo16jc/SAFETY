@@ -533,6 +533,8 @@ exports.safetyLabQueueRun = onSchedule({
 // Cada 5 minutos: las muestras de Sample Analysis que cambiaron van a la hoja
 // COA<año> por el mismo flujo de las formas (op 'coaSync' → Office Script
 // "SAFETY COA sync"). Una vez por hora repasa 60 dias y los conflictos.
+// Y de vuelta (10 dic 2026): la misma vuelta lee la hoja y copia a Sample
+// Analysis lo que escribieron ahi (filas nuevas de ella y cambios); ver coalog.js.
 // Despliegue: firebase deploy --only functions:safety:safetyCoaLogRun --project envirotrack-5173f
 const COA_LOG = require("./coalog")({
   dbE: fsEnviro, dbC: fsCaputo,

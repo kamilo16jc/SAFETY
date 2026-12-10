@@ -10,6 +10,10 @@
 //     PO iguales o vacios).
 //   En las filas de SAFETY: llena lo vacio y cambia solo lo que SAFETY puso
 //   antes (prev); si la persona cambio algo, eso se respeta (conflict).
+// De vuelta (10 dic 2026): con "read" devuelve las filas desde ese dia (de
+// abajo hacia arriba) para que SAFETY copie lo que escribieron en la hoja.
+// Con "fill", en las filas de ella SAFETY solo llena celdas VACIAS de esas
+// columnas (lo que ella escribio no se toca).
 // Se escribe a mano en el editor de Office Scripts: cada cambio aqui = pegarlo
 // otra vez en el script del OneDrive del usuario.
 interface Fila {
@@ -22,6 +26,10 @@ interface Fila {
   vals: { [col: string]: string | number };
   prev: { [col: string]: string | number };
 }
+interface Leer {
+  from: number;
+  max: number;
+}
 interface Pedido {
   sheet: string;
   last: string;
@@ -29,6 +37,8 @@ interface Pedido {
   soft: string[];
   dry: boolean;
   rows: Fila[];
+  fill?: string[];
+  read?: Leer;
 }
 interface Hecho {
   key: string;
@@ -60,6 +70,7 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
     return JSON.stringify({ ok: false, error: "empty sheet" });
   }
   const keys = ws.getRange("A3:H" + last).getValues();
+  const relleno: string[] = p.fill ? p.fill : [];
   const found: number[] = [];
   const why: string[] = [];
   let top = last;
@@ -82,8 +93,12 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
       r = -r;
       w = "dup";
     } else if (r > 0 && !f.own) {
-      r = -r;
-      w = "theirs";
+      if (relleno.length === 0) {
+        r = -r;
+        w = "theirs";
+      } else {
+        w = "fill";
+      }
     } else if (r === 0) {
       const g = gemela(keys, f);
       const o = ocupado(keys, f.date, f.seq);
@@ -145,6 +160,25 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
       continue;
     }
     const j = r - top;
+    if (why[i] === "fill") {
+      let puso = false;
+      for (const c of relleno) {
+        const v = f.vals[c];
+        const k = colNum(c);
+        if (vacio(v) || String(bf[j][k]).charAt(0) === "=") {
+          continue;
+        }
+        if (igual(bv[j][k], v)) {
+          h.wrote[c] = v;
+        } else if (vacio(bv[j][k])) {
+          poner(ws, c, r, v, bn[j][k], p.dry);
+          h.wrote[c] = v;
+          puso = true;
+        }
+      }
+      h.status = puso ? "filled" : "theirs";
+      continue;
+    }
     let cambio = false;
     for (const c of Object.keys(f.vals)) {
       const k = colNum(c);
@@ -172,7 +206,41 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
     }
     h.status = cambio ? "updated" : "same";
   }
-  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out });
+  let leidas: (string | number | boolean)[][] = [];
+  if (p.read) {
+    leidas = leer(ws, p.last, last, p.read.from, p.read.max);
+  }
+  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out, read: leidas });
+}
+
+// Las filas desde el dia "from", de abajo hacia arriba, en bloques de 300.
+// Para cuando un bloque entero ya es de antes. Cada fila: [numero, A..Y].
+function leer(ws: ExcelScript.Worksheet, col: string, last: number, from: number, max: number): (string | number | boolean)[][] {
+  const out: (string | number | boolean)[][] = [];
+  let fin = last;
+  while (fin >= 3 && out.length < max) {
+    const ini = Math.max(3, fin - 299);
+    const v = ws.getRange("A" + ini + ":" + col + fin).getValues();
+    let hay = 0;
+    for (let i = v.length - 1; i >= 0; i--) {
+      if (serie(v[i][0]) < from) {
+        continue;
+      }
+      hay++;
+      if (out.length < max) {
+        const fila: (string | number | boolean)[] = [ini + i];
+        for (const x of v[i]) {
+          fila.push(x);
+        }
+        out.push(fila);
+      }
+    }
+    if (hay === 0) {
+      break;
+    }
+    fin = ini - 1;
+  }
+  return out;
 }
 
 function exacta(keys: (string | number | boolean)[][], d: number, s: number, prod: string): number {

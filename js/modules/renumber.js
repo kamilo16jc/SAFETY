@@ -36,7 +36,11 @@ function anSeqEdit(id, el){
   if(n === antes) return;
 
   var dia = String(a.date||'').slice(0, 10);
-  var orden = anCapturaOrden(getAnalyses().filter(function(x){ return x.stockOf == null && String(x.date||'').slice(0, 10) === dia; }));
+  if(typeof anDelExcel === 'function' && anDelExcel(a)){ toast('This row comes from the Excel: change the number there'); return; }
+  // las del Excel no se renumeran (su # es el de la hoja), pero su # cuenta como usado
+  var delDia = getAnalyses().filter(function(x){ return x.stockOf == null && String(x.date||'').slice(0, 10) === dia; });
+  var excel = delDia.filter(function(x){ return typeof anDelExcel === 'function' && anDelExcel(x); });
+  var orden = anCapturaOrden(delDia.filter(function(x){ return excel.indexOf(x) < 0; }));
   var pos = orden.indexOf(a);
   var previos = orden.slice(0, pos);
   var cambios = [], k = n;
@@ -48,7 +52,7 @@ function anSeqEdit(id, el){
 
   // numeros que ya tienen muestras capturadas antes (esas no se tocan)
   var usados = {};
-  previos.forEach(function(x){ if(+x.seq > 0 && !usados[+x.seq]) usados[+x.seq] = x; });
+  previos.concat(excel).forEach(function(x){ if(+x.seq > 0 && !usados[+x.seq]) usados[+x.seq] = x; });
   var choques = [n].concat(cambios.map(function(c){ return c.a; })).filter(function(v){ return usados[v]; });
   // cambiando solo esta: tambien puede repetir el de una que va despues
   var repiteSolo = !!usados[n] || orden.slice(pos + 1).some(function(x){ return +x.seq === n; });

@@ -28,6 +28,7 @@
 //
 // Donde vive cada cosa (envirotrack-5173f, solo servidor):
 //   safetyCoaRows/{id de la muestra}  hash, prev (lo que puso SAFETY), fila, estado
+//   safetyCoaIn/{dia-#}               fila de la hoja → muestra de SAFETY (id, base, fila)
 //   safetyCoaLog/state                ultima vuelta, errores, conteos
 //   safetyOpLocks/coaLog              una vuelta a la vez
 const crypto = require("crypto");
@@ -50,6 +51,44 @@ const CHECK = {
 };
 const SOFT = ["C", "E"];
 
+// ===== EXCEL → SAFETY (pedido del usuario, 10 dic 2026) =====
+// "que cada 5 minutos la info que pongan ahi se copie a mi sistema... todo,
+// tambien los resultados despues de revisar placas, y al reves tambien".
+// Despues de mandar lo de SAFETY, la misma vuelta lee la hoja (las filas de los
+// ultimos READ_DAYS dias; 60 una vez por hora) y:
+//   · fila que SAFETY no tiene → la crea en Sample Analysis (origin 'excel',
+//     documento {id}-excel). Llave = dia + # (en la hoja no se repiten).
+//   · fila que SAFETY ya tiene (la que agrego SAFETY, o una de ella con el
+//     mismo dia, # y producto) → copia lo que cambio en el Excel. Por campo,
+//     contra "base" (el ultimo valor en que los dos estaban de acuerdo):
+//        Excel vacio          → nada (nunca borra)
+//        iguales              → nada
+//        SAFETY vacio         → toma el del Excel
+//        SAFETY = base        → lo cambiaron en el Excel: lo toma
+//        Excel = base         → lo cambiaron en SAFETY: va de ida (arriba)
+//        los dos cambiaron    → conflicto, se queda el de SAFETY
+//   · la misma muestra con otro # (mismo dia y producto, LOT/Order/PO iguales
+//     o vacios) → no crea nada (conflicto "dup", la misma regla de la ida).
+//   · una muestra que vino del Excel y se borro en SAFETY no vuelve.
+// Dia, # y producto son la llave; Customer y Cheese son nombres del equipo: en
+// una muestra que ya existe no se cambian.
+// Y de ida, en las filas de ella (FILL): SAFETY solo llena celdas VACIAS de
+// esas columnas (placas, resultados...); lo que ella escribio no se toca.
+const REV_DRY = true;                  // true = solo dice que haria (no escribe en SAFETY)
+const FILL = [];                       // columnas que SAFETY llena en filas de ella (vacio = ninguna)
+const READ_DAYS = 21;
+const READ_MAX = 900;                  // filas por lectura
+const MAX_NEW = 150;                   // muestras nuevas por vuelta
+const QUIEN = "COA Sample Analysis (Excel)";
+const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXY".split("");
+const CAMPO = {
+  C: "customer", D: "product", E: "cheese", F: "lot", G: "order", H: "po",
+  I: "moisture", J: "mxMoisture", K: "fat", L: "mxFat", M: "ph", N: "mxPh",
+  O: "testedBy", P: "coliform", Q: "ecoli", R: "yeast", S: "mold", T: "mxYeast", U: "mxMold",
+  V: "ymBy", W: "resultAt", X: "result", Y: "resultBy",
+};
+const SYNC = ["F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y"];
+
 const t = (v) => String(v == null ? "" : v).trim().slice(0, 120);
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 32);
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "").slice(0, 10));
@@ -69,6 +108,61 @@ function hoy(d) {
 function masDias(day, n) {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+// ---- Lo que viene del Excel ----
+// Una celda como la guarda SAFETY (texto). W (fecha del resultado) va como dia.
+function diaDe(v) {
+  if (typeof v === "number" && v > 20000) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86400000).toISOString().slice(0, 10);
+  }
+  const s = String(v == null ? "" : v).trim();
+  if (isDay(s.slice(0, 10))) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0") : "";
+}
+function deExcel(col, v) {
+  if (v == null) return "";
+  if (col === "W") return diaDe(v);
+  if (typeof v === "number") return String(Math.round(v * 1e6) / 1e6);
+  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+  return String(v).replace(/\s+/g, " ").trim().slice(0, 120);
+}
+const deSafety = (col, a) => (col === "W" ? diaDe(a.resultAt) : t(a[CAMPO[col]]));
+// Dia de la columna A: numero de Excel o "m/d/aaaa"
+function serieX(v) {
+  if (typeof v === "number") return Math.floor(v);
+  const d = diaDe(v);
+  return d ? serie(d) : -1;
+}
+function numero(v) {
+  const s = String(v == null ? "" : v).trim();
+  return /^\d+$/.test(s) ? parseInt(s, 10) : -1;
+}
+const codigo = (v) => String(v == null ? "" : v).trim().replace(/^0+/, "").toLowerCase();
+function eq(a, b) {
+  const x = String(a == null ? "" : a).trim().toLowerCase();
+  const y = String(b == null ? "" : b).trim().toLowerCase();
+  if (x === y) return true;
+  if (!x || !y) return false;
+  const nx = Number(x), ny = Number(y);
+  return !isNaN(nx) && !isNaN(ny) && Math.abs(nx - ny) < 0.000001;
+}
+const junta = (a, b) => !t(a) || !t(b) || eq(a, b) || codigo(a) === codigo(b);
+const ymHas = (v) => v != null && String(v).trim() !== "";
+// "2026-12-10T14:05:09" en la hora de la planta (el formato de localISOStr de la app)
+function ahoraLocal(d) {
+  const p = {};
+  new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+  return p.year + "-" + p.month + "-" + p.day + "T" + p.hour + ":" + p.minute + ":" + p.second;
+}
+// El rastro de la muestra (como logAnalysisChange de la app)
+function rastro(a, field, from, to, at) {
+  if (!Array.isArray(a.changes)) a.changes = [];
+  a.changes.push({ at, by: QUIEN, field, from: String(from == null ? "" : from), to: String(to), afterCoa: !!a.coaNo });
+  if (a.changes.length > 60) a.changes = a.changes.slice(-60);
 }
 
 // La fila del Excel para una muestra (lo que no tiene valor va vacio y el
@@ -114,8 +208,16 @@ module.exports = (deps) => {
   const rowsCol = () => dbE().collection("safetyCoaRows");
   const stateRef = () => dbE().collection("safetyCoaLog").doc("state");
   const lockRef = () => dbE().collection("safetyOpLocks").doc("coaLog");
+  const inCol = () => dbE().collection("safetyCoaIn");     // fila del Excel (dia-#) → muestra de SAFETY
   const since = deps.since || SINCE;
   const dry = deps.dry != null ? !!deps.dry : DRY;
+  const revDry = deps.revDry != null ? !!deps.revDry : REV_DRY;
+  const fill = Array.isArray(deps.fill) ? deps.fill : FILL;
+  const getAll = async (refs) => {
+    const out = [];
+    for (let i = 0; i < refs.length; i += 300) out.push(...(await dbE().getAll(...refs.slice(i, i + 300))));
+    return out;
+  };
 
   async function llamar(pedido) {
     const url = flowUrl();
@@ -148,6 +250,209 @@ module.exports = (deps) => {
     });
   }
 
+  // ---- De vuelta: la hoja → Sample Analysis ----
+  // Lee las filas de los ultimos dias (de cada hoja COA<año> que toque) y
+  // devuelve un resumen para el log, sin clientes ni productos: dia#numero>que.
+  async function vuelta(today, opts, now) {
+    let desde = masDias(today, opts.wide ? -60 : -READ_DAYS);
+    if (desde < since) desde = since;
+    const res = { read: 0, created: 0, updated: 0, fields: 0, same: 0, conflict: 0, dup: 0, gone: 0, skipped: 0,
+      dry: revDry, detail: [] };
+    const nota = (f, que) => { if (res.detail.length < 80) res.detail.push(f.d + "#" + f.n + ">" + que + "@" + f.row); };
+
+    // 1. Leer la hoja (una llamada por año: en enero tambien la del año pasado)
+    const leidas = [];
+    for (let y = Number(desde.slice(0, 4)); y <= Number(today.slice(0, 4)); y++) {
+      let j;
+      try {
+        j = await llamar({ sheet: "COA" + y, last: LAST, check: CHECK, soft: SOFT, dry: true, rows: [],
+          read: { from: serie(desde), max: READ_MAX } });
+      } catch (e) {
+        if (/no sheet/.test(String(e && e.message))) continue;   // la hoja del año nuevo aun no existe
+        throw e;
+      }
+      if (Array.isArray(j.read)) leidas.push(...j.read);
+    }
+    res.read = leidas.length;
+    const ini = serie(since);
+    const filas = [];
+    leidas.forEach((x) => {
+      if (!Array.isArray(x) || x.length < 26) return;
+      const f = { row: x[0] };
+      COLS.forEach((c, i) => { f[c] = x[i + 1]; });
+      f.d = serieX(f.A);
+      f.n = numero(f.B);
+      // sin dia, sin # o sin producto (un # apartado) no es una muestra todavia
+      if (f.d < ini || f.n < 1 || !deExcel("D", f.D)) { res.skipped++; return; }
+      f.key = f.d + "-" + f.n;
+      filas.push(f);
+    });
+    if (!filas.length) return res;
+
+    // 2. Lo que ya hay: las ligas fila→muestra y las muestras de esos dias
+    const ligas = await getAll(filas.map((f) => inCol().doc(f.key)));
+    let minDia = filas.reduce((m, f) => Math.min(m, f.d), Infinity);
+    minDia = new Date(Date.UTC(1899, 11, 30) + minDia * 86400000).toISOString().slice(0, 10);
+    const snap = await dbC().collection("analysis").where("date", ">=", minDia).get();
+    const todas = unaPorRegistro(snap.docs.map((d) => d.data())).filter((a) => a.stockOf == null);
+    const porId = new Map(todas.map((a) => [String(a.id), a]));
+    const porDiaNum = new Map();
+    todas.forEach((a) => {
+      const k = serie(a.date) + "-" + parseInt(a.seq, 10);
+      if (!porDiaNum.has(k)) porDiaNum.set(k, []);
+      porDiaNum.get(k).push(a);
+    });
+    const ligadas = new Set();
+    ligas.forEach((d) => { if (d.exists && d.get("id") != null) ligadas.add(String(d.get("id"))); });
+
+    // 3. Cada fila: ¿de que muestra es?
+    const vistas = new Set(), nuevas = [], pares = [], solas = [];
+    filas.forEach((f, i) => {
+      if (vistas.has(f.key)) { res.conflict++; nota(f, "conflict[#twice]"); return; }
+      vistas.add(f.key);
+      const m = ligas[i].exists ? ligas[i].data() : null;
+      if (m && m.id != null) {
+        const a = porId.get(String(m.id));
+        if (!a) { res.gone++; return; }               // se borro en SAFETY: no vuelve
+        if (codigo(a.product) !== codigo(deExcel("D", f.D))) { res.conflict++; nota(f, "conflict[D]"); return; }
+        pares.push({ f, a, liga: m, base: m.base || {} });
+        return;
+      }
+      const cands = (porDiaNum.get(f.key) || [])
+        .filter((a) => codigo(a.product) === codigo(deExcel("D", f.D)) && !ligadas.has(String(a.id)));
+      if (cands.length > 1) { res.conflict++; nota(f, "conflict[2x]"); return; }
+      if (cands.length === 1) { pares.push({ f, a: cands[0], liga: null, base: null }); return; }
+      solas.push(f);
+    });
+    // Sin pareja: ¿es una muestra de SAFETY que no esta en la hoja con su #
+    // (la misma muestra con otro numero)? Las que ya tienen su fila no cuentan:
+    // dos filas del Excel son dos muestras.
+    const ocupadas = new Set(ligadas);
+    pares.forEach((p) => ocupadas.add(String(p.a.id)));
+    solas.forEach((f) => {
+      const gemela = todas.find((a) => !ocupadas.has(String(a.id)) && serie(a.date) === f.d &&
+        codigo(a.product) === codigo(deExcel("D", f.D)) &&
+        junta(a.lot, deExcel("F", f.F)) && junta(a.order, deExcel("G", f.G)) && junta(a.po, deExcel("H", f.H)));
+      if (gemela) { res.dup++; nota(f, "dup#" + gemela.seq); return; }
+      nuevas.push(f);
+    });
+
+    // La base de una muestra que se liga por primera vez: lo que SAFETY escribio en su fila
+    const sinBase = pares.filter((p) => !p.base);
+    const prevs = await getAll(sinBase.map((p) => rowsCol().doc(String(p.a.id))));
+    sinBase.forEach((p, i) => {
+      const prev = prevs[i].exists ? (prevs[i].get("prev") || {}) : {};
+      p.base = {};
+      SYNC.forEach((c) => { if (prev[c] != null && prev[c] !== "") p.base[c] = deExcel(c, prev[c]); });
+    });
+
+    // 4. Que cambia en cada muestra
+    const cuando = ahoraLocal(new Date(now));
+    const cambios = [], ligasNuevas = [];
+    pares.forEach((p) => {
+      const nuevo = {}, base = Object.assign({}, p.base), choques = [];
+      SYNC.forEach((c) => {
+        const ev = deExcel(c, p.f[c]);
+        if (!ev) return;                                  // Excel vacio: nunca borra
+        const nv = deSafety(c, p.a);
+        if (eq(ev, nv)) { base[c] = ev; return; }
+        const b = p.base[c];
+        if (!nv || (b != null && eq(nv, b))) { nuevo[c] = ev; base[c] = ev; return; }
+        if (b != null && eq(ev, b)) return;               // lo cambiaron en SAFETY: va de ida
+        // en el log solo los numeros (sin nombres): ayuda a ver si es formato
+        const num = (v) => /^-?\d+(\.\d+)?$/.test(String(v));
+        choques.push(c + (num(ev) && num(nv) ? ":" + ev + "/" + nv : ""));
+      });
+      const n = Object.keys(nuevo).length;
+      if (n) { res.updated++; res.fields += n; nota(p.f, "update[" + Object.keys(nuevo).join(",") + "]"); cambios.push({ a: p.a, nuevo }); }
+      if (choques.length) { res.conflict++; nota(p.f, "conflict[" + choques.join(",") + "]"); }
+      if (!n && !choques.length) res.same++;
+      const liga = { id: p.a.id, base, row: p.f.row };
+      if (!p.liga || p.liga.row !== liga.row || JSON.stringify(p.liga.base || {}) !== JSON.stringify(base)) {
+        ligasNuevas.push({ key: p.f.key, liga });
+      }
+    });
+
+    // 5. Las nuevas: con el producto y el cliente del catalogo si se encuentran
+    const crear = nuevas.slice(0, MAX_NEW);
+    let catalogo = [], clientes = [];
+    if (crear.length) {
+      catalogo = (await dbC().collection("products").get()).docs.map((d) => d.data());
+      const cd = await dbC().collection("config").doc("customers").get();
+      clientes = (cd.exists && Array.isArray(cd.get("list"))) ? cd.get("list") : [];
+    }
+    const clienteDe = (p) => {
+      if (!p || p.customerMode === "none") return null;
+      const ids = (p.customerIds && p.customerIds.length) ? p.customerIds : (p.customerId ? [p.customerId] : []);
+      if (ids.length !== 1) return null;                 // varios clientes: no se adivina
+      return clientes.find((c) => (c.uid || c.customerId) === ids[0]) ||
+             clientes.find((c) => c.customerId === ids[0]) || null;
+    };
+    const altas = crear.map((f, i) => {
+      const dia = new Date(Date.UTC(1899, 11, 30) + f.d * 86400000).toISOString().slice(0, 10);
+      const pn = deExcel("D", f.D);
+      const prod = catalogo.find((p) => codigo(p.number) === codigo(pn)) || null;
+      const c = clienteDe(prod);
+      const a = {
+        id: now * 4096 + 2048 + i, seq: f.n, date: dia, prodDate: dia,
+        product: prod ? prod.number : pn.toUpperCase(),
+        cheese: deExcel("E", f.E) || (prod && prod.name) || "",
+        customerId: c ? c.customerId : "", customerKey: c ? (c.uid || c.customerId) : "",
+        customer: deExcel("C", f.C) || (c ? c.company : ""),
+        runId: null, orderId: null, origin: "excel", excelRow: f.row,
+        createdAt: cuando, createdBy: QUIEN, editedAt: cuando, editedBy: QUIEN,
+      };
+      const base = {};
+      SYNC.forEach((col) => { const v = deExcel(col, f[col]); a[CAMPO[col]] = v; if (v) base[col] = v; });
+      if (ymHas(a.yeast) && ymHas(a.mold)) a.ymAt = cuando;
+      res.created++;
+      nota(f, "new");
+      return { f, a, base };
+    });
+    if (nuevas.length > crear.length) res.later = nuevas.length - crear.length;
+
+    if (revDry) return res;
+
+    // 6. Escribir. Lo cambiado va en el documento {id}-excel con TODA la
+    // muestra (las copias juntas), con editedAt de ahora: asi gana en la app
+    // (nxUnaPorRegistro) y la app sigue guardando ahi mismo.
+    for (const x of cambios) {
+      await dbC().runTransaction(async (tx) => {
+        const q = await tx.get(dbC().collection("analysis").where("id", "==", x.a.id));
+        if (q.empty) return;
+        const actual = unaPorRegistro(q.docs.map((d) => d.data()))[0];
+        const out = Object.assign({}, actual);
+        let n = 0;
+        Object.keys(x.nuevo).forEach((c) => {
+          const antes = deSafety(c, actual);
+          if (!eq(antes, deSafety(c, x.a))) return;      // lo cambiaron mientras tanto: la siguiente vuelta lo ve
+          rastro(out, CAMPO[c], actual[CAMPO[c]], x.nuevo[c], cuando);
+          out[CAMPO[c]] = x.nuevo[c];
+          n++;
+        });
+        if (!n) return;
+        if (ymHas(out.yeast) && ymHas(out.mold) && !out.ymAt) out.ymAt = cuando;
+        out.editedAt = cuando;
+        out.editedBy = QUIEN;
+        delete out._fbId;
+        tx.set(dbC().collection("analysis").doc(String(x.a.id) + "-excel"), out);
+      });
+    }
+    for (let i = 0; i < altas.length; i += 200) {
+      const b = dbC().batch();
+      altas.slice(i, i + 200).forEach((x) => b.set(dbC().collection("analysis").doc(String(x.a.id) + "-excel"), x.a));
+      await b.commit();
+    }
+    const todasLigas = ligasNuevas.map((x) => ({ key: x.key, liga: Object.assign(x.liga, { at: now }) }))
+      .concat(altas.map((x) => ({ key: x.f.key, liga: { id: x.a.id, base: x.base, row: x.f.row, at: now, created: true } })));
+    for (let i = 0; i < todasLigas.length; i += 400) {
+      const b = dbE().batch();
+      todasLigas.slice(i, i + 400).forEach((x) => b.set(inCol().doc(x.key), x.liga));
+      await b.commit();
+    }
+    return res;
+  }
+
   // wide: 60 dias (una vez por hora) y vuelve a intentar los conflictos
   async function runOnce(opts) {
     opts = opts || {};
@@ -171,71 +476,75 @@ module.exports = (deps) => {
       const muestras = unaPorRegistro(snap.docs.map((d) => d.data()))
         .filter((a) => a.stockOf == null && String(a.date || "").slice(0, 10) >= since && t(a.product) &&
                        serie(a.date) !== "" && parseInt(a.seq, 10) > 0);
-      if (!muestras.length) { await stateRef().set({ at: now, ok: true, res }, { merge: true }); return res; }
+      // 1) de ida: lo que cambio en SAFETY va a la hoja
+      if (muestras.length) {
+        const refs = muestras.map((a) => rowsCol().doc(String(a.id)));
+        const prevs = [];
+        for (let i = 0; i < refs.length; i += 300) prevs.push(...(await dbE().getAll(...refs.slice(i, i + 300))));
+        const pend = [];
+        muestras.forEach((a, i) => {
+          const vals = filaDe(a);
+          const hash = sha(JSON.stringify(vals));
+          const st = prevs[i].exists ? prevs[i].data() : null;
+          const reintento = opts.wide && st && (st.status === "conflict" || (st.conflicts || []).length ||
+                                             (fill.length && st.status === "theirs"));
+          if (st && st.hash === hash && !reintento && !st.dryRun) { res.skipped++; return; }
+          const alt = st && (st.date !== vals.A || st.seq !== vals.B) && st.date && st.seq ? [st.date, st.seq] : [];
+          pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt, own: !!(st && st.own) });
+        });
+        // en orden de captura: las nuevas quedan abajo en el orden del dia
+        pend.sort((x, y) => (x.vals.A - y.vals.A) || (x.vals.B - y.vals.B));
 
-      const refs = muestras.map((a) => rowsCol().doc(String(a.id)));
-      const prevs = [];
-      for (let i = 0; i < refs.length; i += 300) prevs.push(...(await dbE().getAll(...refs.slice(i, i + 300))));
-      const pend = [];
-      muestras.forEach((a, i) => {
-        const vals = filaDe(a);
-        const hash = sha(JSON.stringify(vals));
-        const st = prevs[i].exists ? prevs[i].data() : null;
-        const reintento = opts.wide && st && (st.status === "conflict" || (st.conflicts || []).length);
-        if (st && st.hash === hash && !reintento && !st.dryRun) { res.skipped++; return; }
-        const alt = st && (st.date !== vals.A || st.seq !== vals.B) && st.date && st.seq ? [st.date, st.seq] : [];
-        pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt, own: !!(st && st.own) });
-      });
-      // en orden de captura: las nuevas quedan abajo en el orden del dia
-      pend.sort((x, y) => (x.vals.A - y.vals.A) || (x.vals.B - y.vals.B));
-
-      const porHoja = new Map();
-      pend.forEach((p) => {
-        const hoja = "COA" + String(p.a.date).slice(0, 4);
-        if (!porHoja.has(hoja)) porHoja.set(hoja, []);
-        porHoja.get(hoja).push(p);
-      });
-      for (const [hoja, lista] of porHoja) {
-        for (let i = 0; i < lista.length && res.calls < MAX_CALLS; i += BATCH) {
-          const parte = lista.slice(i, i + BATCH);
-          const pedido = {
-            sheet: hoja, last: LAST, check: CHECK, soft: SOFT, dry,
-            rows: parte.map((p) => ({ key: String(p.a.id), date: p.vals.A, seq: p.vals.B, product: p.vals.D, own: p.own,
-              alt: p.alt, vals: p.vals, prev: p.prev })),
-          };
-          res.calls++;
-          const j = await llamar(pedido);
-          res.sent += parte.length;
-          const porKey = new Map(j.results.map((r) => [String(r.key), r]));
-          const batch = dbE().batch();
-          parte.forEach((p) => {
-            const r = porKey.get(String(p.a.id));
-            if (!r) return;
-            res[r.status] = (res[r.status] || 0) + 1;
-            // detalle corto para el log (sin cliente ni producto): fecha#numero > estado@fila
-            if (!res.detail) res.detail = [];
-            if (res.detail.length < 80) {
-              res.detail.push(p.vals.A + "#" + p.vals.B + ">" + r.status + "@" + (r.row || 0) +
-                ((r.conflicts || []).length ? "[" + r.conflicts.join(",") + "]" : ""));
-            }
-            const doc = {
-              status: r.status, row: r.row || 0, sheet: hoja, conflicts: r.conflicts || [],
-              date: p.vals.A, seq: p.vals.B, product: p.vals.D, at: now,
+        const porHoja = new Map();
+        pend.forEach((p) => {
+          const hoja = "COA" + String(p.a.date).slice(0, 4);
+          if (!porHoja.has(hoja)) porHoja.set(hoja, []);
+          porHoja.get(hoja).push(p);
+        });
+        for (const [hoja, lista] of porHoja) {
+          for (let i = 0; i < lista.length && res.calls < MAX_CALLS; i += BATCH) {
+            const parte = lista.slice(i, i + BATCH);
+            const pedido = {
+              sheet: hoja, last: LAST, check: CHECK, soft: SOFT, dry, fill,
+              rows: parte.map((p) => ({ key: String(p.a.id), date: p.vals.A, seq: p.vals.B, product: p.vals.D, own: p.own,
+                alt: p.alt, vals: p.vals, prev: p.prev })),
             };
-            if (dry) {
-              doc.dryRun = true;               // la vuelta de verdad la vuelve a mandar
-            } else {
-              doc.hash = p.hash;
-              doc.dryRun = false;
-              doc.prev = Object.assign({}, p.prev, r.wrote || {});
-              // la fila la agrego SAFETY: solo en esas vuelve a escribir (las del equipo no se tocan)
-              if (r.status === "added") doc.own = true;
-            }
-            batch.set(rowsCol().doc(String(p.a.id)), doc, { merge: true });
-          });
-          await batch.commit();
+            res.calls++;
+            const j = await llamar(pedido);
+            res.sent += parte.length;
+            const porKey = new Map(j.results.map((r) => [String(r.key), r]));
+            const batch = dbE().batch();
+            parte.forEach((p) => {
+              const r = porKey.get(String(p.a.id));
+              if (!r) return;
+              res[r.status] = (res[r.status] || 0) + 1;
+              // detalle corto para el log (sin cliente ni producto): fecha#numero > estado@fila
+              if (!res.detail) res.detail = [];
+              if (res.detail.length < 80) {
+                res.detail.push(p.vals.A + "#" + p.vals.B + ">" + r.status + "@" + (r.row || 0) +
+                  ((r.conflicts || []).length ? "[" + r.conflicts.join(",") + "]" : ""));
+              }
+              const doc = {
+                status: r.status, row: r.row || 0, sheet: hoja, conflicts: r.conflicts || [],
+                date: p.vals.A, seq: p.vals.B, product: p.vals.D, at: now,
+              };
+              if (dry) {
+                doc.dryRun = true;               // la vuelta de verdad la vuelve a mandar
+              } else {
+                doc.hash = p.hash;
+                doc.dryRun = false;
+                doc.prev = Object.assign({}, p.prev, r.wrote || {});
+                // la fila la agrego SAFETY: solo en esas vuelve a escribir (las del equipo no se tocan)
+                if (r.status === "added") doc.own = true;
+              }
+              batch.set(rowsCol().doc(String(p.a.id)), doc, { merge: true });
+            });
+            await batch.commit();
+          }
         }
       }
+      // 2) de vuelta: lo que escribieron en la hoja viene a SAFETY
+      res.rev = await vuelta(today, opts, now);
       await stateRef().set({ at: now, ok: true, error: "", res }, { merge: true });
       return res;
     } catch (e) {
@@ -247,7 +556,7 @@ module.exports = (deps) => {
     }
   }
 
-  return { runOnce, filaDe, unaPorRegistro };
+  return { runOnce, vuelta, filaDe, unaPorRegistro };
 };
 module.exports.serie = serie;
 module.exports.CHECK = CHECK;
