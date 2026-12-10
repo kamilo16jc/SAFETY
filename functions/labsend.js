@@ -38,6 +38,11 @@ const MAX_B64 = 850000;                 // cada Excel va en un documento de Fire
 const MAX_FORMS = 10;                   // formas en un mismo correo
 const MAX_TOTAL = 8000000;              // todas juntas (la peticion y el correo)
 const LOCK_MS = 2 * 60 * 1000;          // doble clic / dos equipos
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+// Adjunto del correo. Outlook (Send an email V2) toma un ContentBytes de texto
+// TAL CUAL: el Excel llegaba al lab como texto base64 y no abria (10 dic 2026).
+// Con {$content-type, $content} Power Automate lo trata como archivo y lo decodifica.
+const adjunto = (name, b64) => ({ Name: name, ContentBytes: { "$content-type": XLSX_MIME, "$content": b64 } });
 
 const str = (v, n) => String(v == null ? "" : v).slice(0, n || 200);
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
@@ -165,7 +170,7 @@ module.exports = (deps) => {
       if (job.sendToLab) {
         const m = buildLabEmail(Object.assign({}, job.mail, { fileName: body.attachName }), await emailCfg(), new Date());
         body.subject = m.subject; body.html = m.html;
-        body.attachments = [{ Name: body.attachName, ContentBytes: body.contentBase64 }];
+        body.attachments = [adjunto(body.attachName, body.contentBase64)];
       }
       return { saved: [await llamar(body)] };
     }
@@ -178,7 +183,7 @@ module.exports = (deps) => {
     const datos = forms.map((f) => ({ customer: f.customer, date: f.date, rows: f.rows, fileName: f.fileName }));
     const m = buildLabEmail(Object.assign({}, job.mail, datos.length > 1 ? { forms: datos } : datos[0]), await emailCfg(), new Date());
     const body = Object.assign(copiaDe(forms[0], true), { subject: m.subject, html: m.html,
-      attachments: forms.map((f) => ({ Name: f.fileName, ContentBytes: f.b64 })) });
+      attachments: forms.map((f) => adjunto(f.fileName, f.b64)) });
     saved[0] = await llamar(body);
     return { saved };
   }
