@@ -104,7 +104,8 @@ function renderCustomers(){
 
   host.innerHTML = alta +
     '<div class="sheet-wrap"><table class="sheet"><thead><tr>'+
-      '<th class="rn">#</th><th>Customer</th><th>ID</th><th>Contact</th><th>Phone</th>'+
+      '<th class="rn">#</th><th>Customer Name</th><th>Customer ID</th><th>Customer Code</th>'+
+      '<th>Phone</th><th>Fax</th><th>Contact</th><th>Email</th>'+
       '<th class="num">Products</th><th>Lab tests</th><th>COA</th><th></th><th></th>'+
     '</tr></thead><tbody>'+
     list.map(function(c, i){
@@ -114,8 +115,11 @@ function renderCustomers(){
         '<td class="rn">'+(i+1)+'</td>'+
         '<td class="wide"><b>'+esc(c.company||'—')+'</b></td>'+
         '<td class="code">'+esc(c.customerId||'—')+'</td>'+
-        '<td class="soft">'+esc(c.contact||'—')+'</td>'+
+        '<td class="code">'+esc(c.code||'—')+'</td>'+
         '<td class="soft">'+esc(c.phone||'—')+'</td>'+
+        '<td class="soft">'+esc(c.fax||'—')+'</td>'+
+        '<td class="soft">'+esc(c.contact||'—')+'</td>'+
+        '<td class="soft">'+esc(c.email||'—')+'</td>'+
         '<td class="num">'+custProductCount(c)+'</td>'+
         '<td>'+(tests
           ? '<span class="pill warn" title="'+esc((c.tests||[]).join(' · '))+'">'+tests+'</span>'
@@ -125,10 +129,40 @@ function renderCustomers(){
         '<td><button class="run-del" title="Delete customer" '+
           'onclick="deleteCustomer(\''+esc(k)+'\')">×</button></td>'+
       '</tr>'+
-      (custOpen===k ? '<tr><td colspan="10">'+custEditorHTML(c)+'</td></tr>' : '');
+      (custOpen===k ? '<tr><td colspan="13">'+custEditorHTML(c)+'</td></tr>' : '');
     }).join('')+
     '</tbody></table></div>';
   renderIcons(host);
+}
+
+// ---- Los datos del cliente, como salen en el certificado ----
+// El usuario (10 dic 2026) marco en un COA real que es del cliente: Customer
+// Name, ID, Code, Phone, Fax, Contact y Email, en ese orden. Lo demas de la
+// cabecera (Product Description, Part #, PO, Order #, LOT, fecha, empaque) es
+// del producto o de la orden, no del cliente. El mismo bloque sirve en
+// Customers y en el "Add" de un producto: un solo formulario, igual al COA.
+var CUST_COA_CAMPOS = [
+  ['company','Customer Name',''],
+  ['id','Customer ID',' autocapitalize="characters"'],
+  ['code','Customer Code',''],
+  ['phone','Customer Phone',' inputmode="tel"'],
+  ['fax','Customer Fax',' inputmode="tel"'],
+  ['contact','Customer Contact',''],
+  ['email','Customer Email',' inputmode="email"']
+];
+function custCoaHeadHTML(pre, c){
+  c = c || {};
+  var val = {company:c.company, id:c.customerId, code:c.code, phone:c.phone,
+             fax:c.fax, contact:c.contact, email:c.email};
+  return '<div class="coa-head">'+
+    '<div class="coa-head-title">Customer · as it appears on the COA</div>'+
+    CUST_COA_CAMPOS.map(function(f){
+      var id = pre+'-'+f[0];
+      return '<div class="ch-row"><label for="'+id+'">'+f[1]+':</label>'+
+        '<input type="text" class="ch-in" id="'+id+'" autocomplete="off"'+f[2]+
+        ' value="'+esc(val[f[0]]==null?'':val[f[0]])+'"></div>';
+    }).join('')+
+  '</div>';
 }
 
 // ---- El editor: los mismos campos que pide el certificado ----
@@ -142,17 +176,7 @@ function custEditorHTML(c, nuevo){
   var vaLab = custGoesToLab(c);
   return '<div class="cu-edit">'+
     (nuevo ? '<div class="sub-label">New customer</div>' : '')+
-    '<div class="sheet-bar">'+
-      campo('company','Customer name', c.company)+
-      campo('id','Customer ID', c.customerId)+
-    '</div>'+
-    '<div class="sheet-bar">'+
-      campo('contact','Contact', c.contact)+
-      campo('email','Email', c.email)+
-      campo('phone','Phone', c.phone)+
-      campo('fax','Fax', c.fax)+
-      campo('code','Customer code', c.code)+
-    '</div>'+
+    custCoaHeadHTML('cu', c)+
     // El formato del LOT de sus productos: Caputo (YYDDD) o dia primero
     // (DDDYY). Weights y Seal Bags ponen el del dia segun esto.
     '<div class="sub-label">LOT number</div>'+
@@ -256,7 +280,7 @@ function createCustomer(btn){
     email: g('email'),
     phone: g('phone'),
     fax: g('fax'),
-    code: g('code').toUpperCase(),
+    code: g('code'),
     prefix: g('prefix').toUpperCase(),
     form: g('form') || 'general',
     samplesPerOrder: per ? Math.max(1, parseInt(per.value, 10) || 1) : 1,
@@ -324,7 +348,7 @@ function saveCustomerEdit(id, btn){
   c.email       = g('email');
   c.phone       = g('phone');
   c.fax         = g('fax');
-  c.code        = g('code').toUpperCase();
+  c.code        = g('code');
   // Los objetivos numericos viven en el producto. Los de texto que quedan en
   // clientes viejos solo se tocan si sus campos siguen en pantalla: si no,
   // guardar borraba lo que el certificado todavia lee.

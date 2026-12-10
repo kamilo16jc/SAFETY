@@ -140,35 +140,10 @@ function newCustomerHTML(pre){
   };
   return '<div class="new-cust" id="'+pre+'-newcust" style="display:none">'+
     '<div class="sub-label">New customer</div>'+
-    '<div class="pair">'+
-      campo('company','Customer name')+
-      campo('id','Customer ID (e.g. ALLSTA)',' autocapitalize="characters"')+
-    '</div>'+
-    '<div class="pair">'+
-      campo('prod','Product name')+
-      campo('pack','Product packaging (e.g. 4/5lb Bags)')+
-    '</div>'+
-    '<div class="pair">'+
-      campo('contact','Customer contact')+
-      campo('email','Customer email',' inputmode="email"')+
-    '</div>'+
-    '<div class="pair">'+
-      campo('phone','Customer phone',' inputmode="tel"')+
-      campo('fax','Customer fax',' inputmode="tel"')+
-    '</div>'+
-    '<div class="sub-label">Targets on the certificate</div>'+
-    '<div class="pair">'+
-      campo('tmoist','Target moisture (e.g. \u2264 34)')+
-      campo('tfat','Target fat (e.g. \u2265 38)')+
-    '</div>'+
-    '<div class="pair">'+
-      campo('tph','Target pH (e.g. 4.9 \u2013 5.5)')+
-      campo('tyeast','Target yeast (e.g. \u2264 2000)')+
-    '</div>'+
-    '<div class="pair">'+
-      campo('tmold','Target mold (e.g. \u2264 1000)')+
-      campo('code','Customer code (optional)',' autocapitalize="characters"')+
-    '</div>'+
+    // los mismos datos y en el mismo orden que el certificado (Customers usa
+    // este mismo bloque). El producto, su empaque y sus targets no son del
+    // cliente: se ponen en el producto.
+    (typeof custCoaHeadHTML === 'function' ? custCoaHeadHTML(pre+'-nc', {}) : '')+
     '<div class="sub-label">Lab form</div>'+
     '<div class="pair">'+
       campo('prefix','Form prefix (optional)',' autocapitalize="characters"')+
@@ -220,7 +195,7 @@ function saveNewCustomer(pre, btn){
   var company = g('nc-company');
   var id = g('nc-id').toUpperCase();
   if(!company){ toast('Enter the company name'); return; }
-  if(!id){ toast('Enter the customer code'); return; }
+  if(!id){ toast('Enter the customer ID'); return; }
 
   // Aqui el cliente nace sin tests: si va al laboratorio, sus tests se marcan
   // en la pantalla Customers, una vez para todas sus referencias.
@@ -237,10 +212,9 @@ function saveNewCustomer(pre, btn){
     email: g('nc-email'),
     phone: g('nc-phone'),
     fax: g('nc-fax'),
-    code: g('nc-code').toUpperCase(),
-    // y los objetivos contra los que se compara cada resultado
-    targets: {moisture:g('nc-tmoist'), fat:g('nc-tfat'), ph:g('nc-tph'),
-              yeast:g('nc-tyeast'), mold:g('nc-tmold')},
+    code: g('nc-code'),
+    // los objetivos son del producto (Add Product y el catalogo), no del cliente
+    targets: {},
     prefix: g('nc-prefix').toUpperCase(),
     form: (pel(pre,'nc-form')||{}).value || 'general',
     tests: tests,
