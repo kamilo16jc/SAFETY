@@ -104,7 +104,7 @@ function renderCustomers(){
 
   host.innerHTML = alta +
     '<div class="sheet-wrap"><table class="sheet"><thead><tr>'+
-      '<th class="rn">#</th><th>Customer Name</th><th>Customer ID</th><th>Customer Code</th>'+
+      '<th class="rn">#</th><th>Customer</th><th>ID</th><th>Code</th>'+
       '<th>Phone</th><th>Fax</th><th>Contact</th><th>Email</th>'+
       '<th class="num">Products</th><th>Lab tests</th><th>COA</th><th></th><th></th>'+
     '</tr></thead><tbody>'+
@@ -141,28 +141,30 @@ function renderCustomers(){
 // cabecera (Product Description, Part #, PO, Order #, LOT, fecha, empaque) es
 // del producto o de la orden, no del cliente. El mismo bloque sirve en
 // Customers y en el "Add" de un producto: un solo formulario, igual al COA.
+// Con los campos de siempre de Nexora (rotulo encima, cuadro .field): del COA
+// solo se toman los datos y su orden, nunca su aspecto (regla del usuario).
 var CUST_COA_CAMPOS = [
-  ['company','Customer Name',''],
+  ['company','Customer name',''],
   ['id','Customer ID',' autocapitalize="characters"'],
-  ['code','Customer Code',''],
-  ['phone','Customer Phone',' inputmode="tel"'],
-  ['fax','Customer Fax',' inputmode="tel"'],
-  ['contact','Customer Contact',''],
-  ['email','Customer Email',' inputmode="email"']
+  ['code','Customer code',''],
+  ['phone','Customer phone',' inputmode="tel"'],
+  ['fax','Customer fax',' inputmode="tel"'],
+  ['contact','Customer contact',''],
+  ['email','Customer email',' inputmode="email"']
 ];
 function custCoaHeadHTML(pre, c){
   c = c || {};
   var val = {company:c.company, id:c.customerId, code:c.code, phone:c.phone,
              fax:c.fax, contact:c.contact, email:c.email};
-  return '<div class="coa-head">'+
-    '<div class="coa-head-title">Customer · as it appears on the COA</div>'+
-    CUST_COA_CAMPOS.map(function(f){
-      var id = pre+'-'+f[0];
-      return '<div class="ch-row"><label for="'+id+'">'+f[1]+':</label>'+
-        '<input type="text" class="ch-in" id="'+id+'" autocomplete="off"'+f[2]+
-        ' value="'+esc(val[f[0]]==null?'':val[f[0]])+'"></div>';
-    }).join('')+
-  '</div>';
+  var campo = function(f){
+    var id = pre+'-'+f[0];
+    return '<div class="sb-field"><label for="'+id+'">'+f[1]+'</label>'+
+      '<input type="text" class="field" id="'+id+'"'+f[2]+
+      ' value="'+esc(val[f[0]]==null?'':val[f[0]])+'"></div>';
+  };
+  // dos renglones: quien es (nombre, ID, codigo) y como se le contacta
+  return '<div class="sheet-bar">'+CUST_COA_CAMPOS.slice(0,3).map(campo).join('')+'</div>'+
+         '<div class="sheet-bar">'+CUST_COA_CAMPOS.slice(3).map(campo).join('')+'</div>';
 }
 
 // ---- El editor: los mismos campos que pide el certificado ----

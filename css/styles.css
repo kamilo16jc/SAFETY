@@ -3515,26 +3515,3 @@ body.ui-fluent .nfield input.ninput[readonly]:focus{border-color:var(--border);b
 #ls-modal .field{margin-bottom:0}
 .ls-acts{justify-content:flex-end;gap:8px}
 #lsb-sheet td.lsb-file{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-/* ===== Datos del cliente como en el COA (10 dic 2026) =====
-   El mismo orden y los mismos rotulos de la cabecera del certificado: rotulo
-   a la izquierda y el dato sobre una linea, como en la hoja del cliente. */
-.coa-head{background:#fff;color:#111;border:1px solid var(--border);border-radius:10px;
-  padding:14px 20px 16px;max-width:640px;margin:8px 0 14px}
-.coa-head-title{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
-  color:#666;margin-bottom:6px}
-.coa-head .ch-row{display:grid;grid-template-columns:175px 1fr;align-items:end;gap:10px;padding:4px 0}
-.coa-head .ch-row > label{font-family:"Times New Roman",Times,serif;font-size:16px;color:#111;
-  margin:0;padding:0 0 4px;font-weight:400;letter-spacing:0;text-transform:none}
-.coa-head .ch-row > input.ch-in{width:100%;border:0;border-bottom:1px solid #222;border-radius:0;
-  background:transparent;color:#111;font-family:"Times New Roman",Times,serif;font-size:16px;
-  padding:4px 2px;margin:0;min-height:0;height:auto;box-shadow:none;outline:none}
-.coa-head .ch-row > input.ch-in:focus,
-.coa-head .ch-row > input.ch-in:focus-visible{border-bottom:2px solid var(--accent);padding-bottom:3px;
-  outline:none!important;box-shadow:none!important}
-.new-cust .coa-head{max-width:none}
-@media (max-width:520px){
-  .coa-head{padding:12px 14px}
-  .coa-head .ch-row{grid-template-columns:1fr;gap:0}
-}
-
