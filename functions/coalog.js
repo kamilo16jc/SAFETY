@@ -34,7 +34,7 @@ const crypto = require("crypto");
 
 const TZ = "America/Chicago";
 const SINCE = "2026-12-09";            // desde aqui escribe SAFETY (dia del pedido)
-const DRY = true;                      // true = el script solo dice que haria
+const DRY = false;                     // true = el script solo dice que haria
 const LAST = "Y";
 const BATCH = 40;                      // filas por llamada al flujo
 const MAX_CALLS = 4;                   // llamadas por vuelta
