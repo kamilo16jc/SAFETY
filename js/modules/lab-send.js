@@ -2,9 +2,11 @@
 // Pedido del usuario: "un flujo completo para enviar las submission forms, y
 // que las copias se guarden en el SharePoint de la empresa, como EnviroTrack".
 // Decisiones (9 dic 2026):
-//   · Cada forma que se descarga deja una copia en SharePoint (QA Sistem ›
-//     SAFETY › LAB SUBMISSIONS › año › mes). La misma forma dos veces no se
-//     vuelve a subir.
+//   · Cada forma que se descarga deja una copia en SharePoint, en la carpeta
+//     del equipo (QualityAssurance › Third Party Laboratory Services › Matrix ›
+//     Submission Forms › AAAA › MM-AAAA) y con su nombre de siempre:
+//     "Cliente, codigos-LOTs-MMDDAA.xlsx". La misma forma dos veces no se
+//     vuelve a subir; una corregida reemplaza a la de antes.
 //   · Enviar al laboratorio (boton de avion en "Ready to submit"): SOLO quien el
 //     servidor deja (SAFETY_LAB_SENDERS). Correo "Ficha" como EnviroTrack:
 //     asunto, pickup, enviar ahora o programar; a los mismos correos del lab.
@@ -127,10 +129,25 @@ function lsFilas(x){
             tests:(r.marks || []).map(function(m){ return m.label; }).filter(Boolean)};
   });
 }
+// Nombre como lo pone el equipo: "Cliente, codigos-LOTs-MMDDAA" (cada codigo y
+// cada LOT una vez, en el orden de la forma; la fecha es la de la recoleccion)
+function lsNombre(x){
+  var vistos = {}, codes = [], lots = [];
+  x.rows.forEach(function(r){
+    var c = String(r.code || '').trim(); if(c && !vistos['c'+c]){ vistos['c'+c] = 1; codes.push(c); }
+  });
+  x.rows.forEach(function(r){
+    var l = String(r.lot || '').trim(); if(l && !vistos['l'+l]){ vistos['l'+l] = 1; lots.push(l); }
+  });
+  var d = String(x.group.date || ''), mdy = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(5,7)+d.slice(8,10)+d.slice(2,4) : '';
+  return String(x.group.customer.company || '').trim()+', '+codes.concat(lots, mdy ? [mdy] : []).join('-');
+}
+// "2026/12" -> "2026 › 12-2026" (como estan las carpetas en SharePoint)
+function lsCarpeta(f){ var m = /^(\d{4})\/(\d{2})$/.exec(String(f || '')); return m ? m[1]+' › '+m[2]+'-'+m[1] : String(f || ''); }
 function lsPaquete(x){
   var c = x.group.customer;
   return lsBase64(x.blob).then(function(b64){
-    return {fileBase:'Submission_'+String(c.company||'').replace(/[^\w]+/g,'_')+'_'+lsMdy(x.group.date).replace(/\//g,''),
+    return {fileBase:lsNombre(x),
             contentBase64:b64, customer:c.company, customerKey:custKey(c), date:x.group.date, rows:lsFilas(x)};
   });
 }
@@ -342,7 +359,7 @@ function renderLabSubs(cargando, err){
         '<td class="num">'+esc(s.products)+'</td>'+
         '<td class="wide">'+(lsPill(s) || esc(s.status))+extra+'</td>'+
         '<td class="soft">'+esc(s.byName || '—')+'</td>'+
-        '<td class="code soft lsb-file" title="SharePoint › SAFETY › LAB SUBMISSIONS › '+esc(s.folder || '')+' › '+esc(s.fileName || '')+'">'+esc(s.fileName || '')+'</td>'+
+        '<td class="code soft lsb-file" title="SharePoint › Matrix › Submission Forms › '+esc(lsCarpeta(s.folder))+' › '+esc(s.fileName || '')+'">'+esc(s.fileName || '')+'</td>'+
         '<td class="lf-acts">'+acts+'</td>'+
       '</tr>';
     }).join('')+

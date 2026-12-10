@@ -1,7 +1,10 @@
 // ===== FORMAS DEL LABORATORIO → SHAREPOINT Y CORREO AL LAB (9 dic 2026) =====
 // Igual que EnviroTrack: la app arma el Excel (ARF) y lo manda aqui; esto lo
 // pasa a un flujo de Power Automate que
-//   1) guarda la copia en SharePoint (QA Sistem › SAFETY › LAB SUBMISSIONS › año › mes)
+//   1) guarda la copia en SharePoint, en la carpeta del equipo: QualityAssurance ›
+//      Third Party Laboratory Services › Matrix › Submission Forms › AAAA › MM-AAAA
+//      (el flujo crea el año y el mes nuevos solos). El nombre es el del equipo:
+//      "Cliente, codigos-LOTs-MMDDAA.xlsx"; si ya existe, el flujo la reemplaza.
 //   2) si va al laboratorio, manda el correo "Ficha" con el Excel adjunto
 //   3) responde {ok, saved} (saved = como le fue a la copia)
 //
@@ -30,6 +33,15 @@ const LOCK_MS = 2 * 60 * 1000;          // doble clic / dos equipos
 const str = (v, n) => String(v == null ? "" : v).slice(0, n || 200);
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+// Nombre de la copia como lo pone el equipo: "Cliente, codigos-LOTs-MMDDAA.xlsx".
+// Fuera lo que SharePoint no acepta en un nombre (" * : < > ? / \ | # % ~ y control).
+function nombreArchivo(base) {
+  let n = String(base == null ? "" : base).slice(0, 200).replace(/\.xlsx$/i, "")
+    .replace(/[\u0000-\u001f\u007f"*:<>?/\\|#%~]+/g, " ")
+    .replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
+  n = n.slice(0, 150).replace(/[\s.,-]+$/g, "");
+  return (n || "Submission") + ".xlsx";
+}
 function chicago(d) {
   const p = {};
   new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
@@ -82,7 +94,7 @@ module.exports = (deps) => {
 
   // ---- El flujo ----
   // Devuelve {saved:'Succeeded'|'Failed'|''}; lanza si el flujo no contesto bien.
-  async function postFlow(job, intento) {
+  async function postFlow(job) {
     const url = flowUrl();
     if (!url) throw new Error("flow not configured");
     const body = JSON.parse(job.payload);
@@ -101,9 +113,8 @@ module.exports = (deps) => {
     if (!r.ok) throw new Error("flow returned HTTP " + r.status);
     let j = null;
     try { j = text ? JSON.parse(text) : null; } catch (e) { j = null; }
-    let saved = String((j && j.saved) || "");
-    // En un reintento la copia ya estaba (Create file no sobreescribe): cuenta como guardada
-    if (saved === "Failed" && intento > 1) saved = "Succeeded";
+    // saved = Succeeded si el flujo creo la copia o reemplazo la que ya estaba
+    const saved = String((j && j.saved) || "");
     return { saved, http: r.status };
   }
 
@@ -134,10 +145,8 @@ module.exports = (deps) => {
     const customer = str(b.customer, 120).trim(), customerKey = str(b.customerKey, 120).trim();
     if (!customer || !customerKey) throw new Rechazo(400, "missing customer");
     const rows = limpiarFilas(b.rows);
-    const base = (str(b.fileBase, 140).replace(/\.xlsx$/i, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") ||
-      "Submission").slice(0, 110);
     const now = new Date(), cz = chicago(now);
-    const fileName = base + "_" + cz.hms + ".xlsx";
+    const fileName = nombreArchivo(b.fileBase);
     const folder = date.slice(0, 4) + "/" + date.slice(5, 7);
     const hash = sha([customerKey, date, JSON.stringify(rows)].join("|"));
 
@@ -181,14 +190,14 @@ module.exports = (deps) => {
 
     const job = {
       subId: subRef.id, lockId: lockRef.id, by: String(who.op), sendToLab, fileName,
-      payload: JSON.stringify({ fileName, attachName: base + ".xlsx", folder, contentBase64: b64, sendToLab }),
+      payload: JSON.stringify({ fileName, attachName: fileName, folder, contentBase64: b64, sendToLab }),
       mail: sendToLab ? { customer, date, rows, pickupDate, subject, senderEmail, senderName: str(who.name, 120) } : null,
     };
 
     // La copia sola va directo (no manda correo)
     if (!sendToLab) {
       try {
-        const res = await postFlow(job, 1);
+        const res = await postFlow(job);
         const fin = cerrado(job, res);
         await marcar(subRef.id, fin);
         if (fin.copy !== "ok") await lockRef.delete().catch(() => {});
@@ -207,7 +216,7 @@ module.exports = (deps) => {
       return { queued: true, position: turno.position, waitSec: turno.waitSec, subId: subRef.id, fileName };
     }
     try {
-      const res = await postFlow(job, 1);
+      const res = await postFlow(job);
       const fin = cerrado(job, res);
       await marcar(subRef.id, fin);
       return { ok: true, status: fin.status, copy: fin.copy, subId: subRef.id, fileName };
@@ -268,8 +277,7 @@ module.exports = (deps) => {
     const tries = (job.attempts || 0) + 1;
     await marcar(job.subId, { status: "Sending" });
     try {
-      // tried = intentos de antes de un "retry": la copia pudo quedar del primero
-      const res = await postFlow(job, tries + (job.tried || 0));
+      const res = await postFlow(job);
       await job.ref.update({ status: "done", doneAt: Date.now(), payload: FieldValue.delete() });
       await marcar(job.subId, cerrado(job, res));
       return { sent: job.fileName, tries };
@@ -327,3 +335,4 @@ module.exports = (deps) => {
   return { submit, schedule, runOnce, canSend, Rechazo, GAP_MS, _chicago: chicago, _sendersFrom: sendersFrom };
 };
 module.exports.Rechazo = Rechazo;
+module.exports.nombreArchivo = nombreArchivo;
