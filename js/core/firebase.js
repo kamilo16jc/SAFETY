@@ -619,6 +619,21 @@
     return function(){ vivo = false; if(quitar) quitar(); };
   };
 
+  // ---- BITACORA DE LAS FORMAS DEL LAB: labSubmissions (js/modules/lab-send.js) ----
+  // La escribe SOLO el servidor (safetyLabForm); aqui solo se escucha, por dia
+  // (desde, hasta: AAAA-MM-DD). No se guarda en el telefono.
+  window.labSubsWatch = function(desde, hasta, cb){
+    var quitar = null, vivo = true;
+    authReady.then(function(){
+      if(!vivo) return;
+      quitar = onSnapshot(query(collection(db, 'labSubmissions'),
+          where('day', '>=', String(desde)), where('day', '<=', String(hasta)), orderBy('day', 'asc')),
+        function(s){ cb(s.docs.map(function(d){ var x = d.data(); x.id = d.id; return x; })); },
+        function(e){ console.error('Lab submissions sync error:', e && e.code); cb(null, e); });
+    });
+    return function(){ vivo = false; if(quitar) quitar(); };
+  };
+
   // Arranca los listeners en tiempo real cuando la sesión anónima esté lista.
   // Ya no hay polling cada 60s: onSnapshot trae solo los cambios.
   authReady.then(function(){

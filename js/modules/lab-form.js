@@ -102,23 +102,29 @@ function labFormMarks(row, formName, customer){
 }
 
 // ---- Generación ----
-function generateLabForm(customerKey, date){
+// Arma el Excel de un cliente y un día. Lo usan la descarga (generateLabForm)
+// y, desde el 9 dic 2026, la copia en SharePoint y el envío al laboratorio
+// (js/modules/lab-send.js): los tres salen del MISMO Excel.
+// Resuelve {blob, group, rows, formName}; rechaza con Error('cancelled') si
+// el usuario dijo que no a un aviso.
+function labFormBuild(customerKey, date){
   var group = labFormGroups().filter(function(g){
     return custKey(g.customer)===customerKey && g.date===date; })[0];
-  if(!group){ toast('No collected samples for that customer and date'); return; }
+  if(!group) return Promise.reject(new Error('No collected samples for that customer and date'));
 
   var warn = labFormWarnings(group);
-  if(warn.length && !confirm('Some rows are incomplete:\n\n'+warn.join('\n')+'\n\nGenerate anyway?')) return;
+  if(warn.length && !confirm('Some rows are incomplete:\n\n'+warn.join('\n')+'\n\nGenerate anyway?'))
+    return Promise.reject(new Error('cancelled'));
 
   var formName = group.customer.form || 'general';
 
-  if(typeof JSZip==='undefined'){ toast('JSZip did not load'); return; }
-  if(!window.loadLabTemplate){ toast('No connection to load the template'); return; }
+  if(typeof JSZip==='undefined') return Promise.reject(new Error('JSZip did not load'));
+  if(!window.loadLabTemplate) return Promise.reject(new Error('No connection to load the template'));
 
   toast('Building form…');
-  window.loadLabTemplate(formName, function(tpl){
-    if(!tpl || !tpl.b64){ toast('Template "'+formName+'" not found'); return; }
-    JSZip.loadAsync(tpl.b64, {base64:true}).then(function(zip){
+  return new Promise(function(ok){ window.loadLabTemplate(formName, ok); }).then(function(tpl){
+    if(!tpl || !tpl.b64) throw new Error('Template "'+formName+'" not found');
+    return JSZip.loadAsync(tpl.b64, {base64:true}).then(function(zip){
       var rows  = labFormRows(group);
       var cols  = tpl.cols || {code:'C', sample:'D', date:'E', lot:'F'};
       var first = tpl.firstRow || 10;
@@ -143,7 +149,7 @@ function generateLabForm(customerKey, date){
       if(miss.length){
         var txt = miss.map(function(r){ return r.code+': '+r.missing.join(', '); }).join('\n');
         if(!confirm('These tests are not on this customer’s form and will be skipped:\n\n'+txt+
-                    '\n\nGenerate anyway?')) return Promise.reject(new Error('cancelled'));
+                    '\n\nGenerate anyway?')) throw new Error('cancelled');
       }
 
       // Hojas que se van a tocar: la micro siempre; las demás sólo si hacen falta
@@ -151,7 +157,7 @@ function generateLabForm(customerKey, date){
       if(rows.some(function(r){ return r.marks.some(function(m){ return m.sheet==='chem'; }); })) needed.push(sheetFor('chem'));
       needed = needed.filter(Boolean);
 
-      Promise.all(needed.map(load)).then(function(){
+      return Promise.all(needed.map(load)).then(function(){
         rows.forEach(function(row, i){
           var rn = first + i;
           var micro = sheetFor('micro');
@@ -180,22 +186,36 @@ function generateLabForm(customerKey, date){
         Object.keys(sheets).forEach(function(p){ zip.file(p, sheets[p]); });
         return zip.generateAsync({type:'blob', compression:'DEFLATE'});
       }).then(function(blob){
-        var fname = group.customer.company.replace(/[^\w]+/g,'_')+'_'+group.date+'.xlsx';
-        labFormDeliver(blob, fname);
-        logActivity('lab','Lab form generated',
-          group.customer.company+' · '+group.date+' · '+rows.length+' product(s)',
-          currentUser?currentUser.name:'—');
-        // La forma ES el envío: lo que va en ella queda marcado como enviado.
-        // Antes había que acordarse de tocar Send uno por uno, y la lista
-        // seguía diciendo "0 of 1 sent" con la forma ya hecha en la mano.
-        var n = markGroupSent(group);
-        toast(n ? 'Form ready ✓ · '+n+' marked as sent' : 'Form ready ✓');
-      }).catch(function(e){
-        console.error('generateLabForm:', e);
-        toast('Could not build the form: '+e.message);
+        return {blob:blob, group:group, rows:rows, formName:formName};
       });
     });
   });
+}
+
+// Un aviso al que se dijo que no no es un error
+function labFormError(e){
+  if(e && e.message === 'cancelled') return;
+  console.error('lab form:', e);
+  toast('Could not build the form: '+(e && e.message || e));
+}
+
+// Descarga la forma (el icono de la tabla). Desde el 9 dic 2026 tambien deja
+// una copia en SharePoint (lsGuardarCopia): la misma forma dos veces no se sube.
+function generateLabForm(customerKey, date){
+  labFormBuild(customerKey, date).then(function(x){
+    var group = x.group, rows = x.rows;
+    var fname = group.customer.company.replace(/[^\w]+/g,'_')+'_'+group.date+'.xlsx';
+    labFormDeliver(x.blob, fname);
+    logActivity('lab','Lab form generated',
+      group.customer.company+' · '+group.date+' · '+rows.length+' product(s)',
+      currentUser?currentUser.name:'—');
+    // La forma ES el envío: lo que va en ella queda marcado como enviado.
+    // Antes había que acordarse de tocar Send uno por uno, y la lista
+    // seguía diciendo "0 of 1 sent" con la forma ya hecha en la mano.
+    var n = markGroupSent(group);
+    toast(n ? 'Form ready ✓ · '+n+' marked as sent' : 'Form ready ✓');
+    if(typeof lsGuardarCopia === 'function') lsGuardarCopia(x);
+  }).catch(labFormError);
 }
 
 // Lo que acaba de salir en la forma queda enviado. Se marca solo lo que
@@ -274,11 +294,17 @@ function renderLabForms(){
         '<td class="soft">'+fmtDate(g.date)+'</td>'+
         '<td class="num">'+g.runs.length+'</td>'+
         '<td class="code soft">'+esc(g.customer.form||'general')+'</td>'+
-        '<td class="wide">'+st+'</td>'+
-        '<td><button class="ico-btn sm" title="Generate the submission form" '+
+        '<td class="wide">'+st+(typeof lsPillDe === 'function' ? lsPillDe(custKey(g.customer), g.date) : '')+'</td>'+
+        '<td class="lf-acts"><button class="ico-btn sm" title="Download the submission form (a copy is saved in SharePoint)" '+
           'aria-label="Generate submission form" '+
           'onclick="generateLabForm(\'' + esc(custKey(g.customer)) + '\',\'' + esc(g.date) + '\')">'+
-          '<span data-icon="grid"></span></button></td>'+
+          '<span data-icon="grid"></span></button>'+
+          // Enviar al laboratorio: solo quien tiene permiso (lo decide el servidor)
+          ((typeof lsPuedeEnviar === 'function' && lsPuedeEnviar())
+            ? '<button class="ico-btn sm" title="Send to the laboratory" aria-label="Send to the laboratory" '+
+                'onclick="sendLabForm(\'' + esc(custKey(g.customer)) + '\',\'' + esc(g.date) + '\')">'+
+                '<span data-icon="send"></span></button>'
+            : '')+'</td>'+
       '</tr>';
     }).join('')+
     '</tbody></table></div>';

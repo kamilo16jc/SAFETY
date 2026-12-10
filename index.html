@@ -443,6 +443,32 @@
   <datalist id="lb-product-list"></datalist>
 </div>
 
+<div class="screen" id="screen-labsubs">
+  <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
+  <div class="form-title">Lab Submissions</div>
+
+  <div class="sheet-bar">
+    <div class="sb-field"><label for="lsb-from">From</label>
+      <input type="date" class="field" id="lsb-from"></div>
+    <div class="sb-field"><label for="lsb-to">To</label>
+      <input type="date" class="field" id="lsb-to"></div>
+    <div class="sb-field"><label>&nbsp;</label>
+      <button class="btn-solid" aria-label="Apply filters" title="Apply filters" onclick="lsBuscar()"><span data-icon="search"></span></button></div>
+  </div>
+
+  <div class="legend">
+    <div>Every lab submission form: the copies saved in SharePoint (QA Sistem › SAFETY › LAB SUBMISSIONS › year › month)
+      and the forms e-mailed to the laboratory, with who and when.</div>
+    <div>Downloading a form in Lab Samples › Ready to submit saves its copy. The same form twice is saved only once.</div>
+    <div>The send button there e-mails the form to the laboratory, now or at a time you pick. Forms leave one at a time,
+      a minute apart. If the lab flow fails it tries again by itself; after 5 tries it shows <span class="pill bad">Send failed</span>.</div>
+    <div>With no dates you see today plus anything still waiting or failed.</div>
+  </div>
+
+  <div class="kpi-row" id="lsb-kpis"></div>
+  <div id="lsb-sheet"></div>
+</div>
+
 <div class="screen" id="screen-coastatus">
   <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
   <div class="form-title">Status</div>
@@ -2460,6 +2486,41 @@
   <button class="dup-secondary" style="color:white" onclick="closeScanner()">Cancel</button>
 </div>
 
+<!-- SEND A LAB FORM TO THE LABORATORY (js/modules/lab-send.js) -->
+<div id="ls-modal" class="rec-modal">
+  <div class="rec-box ls-box">
+    <div class="rec-modal-head">
+      <div class="rec-modal-title" id="ls-title">Send to the laboratory</div>
+      <button class="rec-close" id="ls-close" aria-label="Close"><span data-icon="close"></span></button>
+    </div>
+    <div class="rec-modal-body">
+      <div class="rec-hint" id="ls-info"></div>
+      <div id="ls-mail">
+        <label class="ls-lbl" for="ls-subject">E-mail subject</label>
+        <input type="text" class="field" id="ls-subject" maxlength="250">
+      </div>
+      <div class="ls-row" id="ls-when-wrap">
+        <div><label class="ls-lbl" for="ls-pickup">Pickup date</label>
+          <input type="date" class="field" id="ls-pickup"></div>
+        <div><label class="ls-lbl" for="ls-when">Send</label>
+          <div class="select-wrap"><select class="field" id="ls-when"><option value="now">Now</option><option value="later">Schedule…</option></select></div></div>
+      </div>
+      <div class="ls-row" id="ls-later" style="display:none">
+        <div><label class="ls-lbl" for="ls-date">Send on</label>
+          <input type="date" class="field" id="ls-date"></div>
+        <div><label class="ls-lbl" for="ls-time">At</label>
+          <input type="time" class="field" id="ls-time" value="07:00"></div>
+      </div>
+      <div class="rec-hint" id="ls-later-note" style="display:none">The server sends it at that time, even with this computer off.
+        You can cancel it or change the time in Lab Submissions.</div>
+    </div>
+    <div class="rec-modal-actions ls-acts">
+      <button class="btn-ghost" id="ls-cancel">Cancel</button>
+      <button class="btn-solid" id="ls-ok"><span class="btn-ico" data-icon="send"></span>Send</button>
+    </div>
+  </div>
+</div>
+
 <!-- RECORD VIEWER (Search) -->
 <div id="record-modal" class="rec-modal" onclick="if(event.target===this)closeRecordModal()">
   <div class="rec-box">
@@ -2548,6 +2609,7 @@
 <script src="js/modules/coa-log.js"></script>
 <script src="js/modules/stock.js"></script>
 <script src="js/modules/labels.js"></script>
+<script src="js/modules/lab-send.js"></script>
 <script src="js/modules/raw.js"></script>
 <script src="js/modules/renumber.js"></script>
 <script src="js/modules/grilling.js"></script>

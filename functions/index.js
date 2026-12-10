@@ -430,3 +430,100 @@ exports.safetyPushKey = onRequest(Object.assign({}, OPTS, { secrets: [VAPID_PRIV
   }
 });
 
+
+// ===== FORMAS DEL LABORATORIO: COPIA EN SHAREPOINT Y CORREO AL LAB (9 dic 2026) =====
+// Pedido del usuario: "un flujo completo para enviar las submission forms, y
+// que las copias se guarden en el SharePoint de la empresa, como EnviroTrack".
+// Lo de adentro (fila de espera, bitacora, reglas) esta en functions/labsend.js;
+// el correo en functions/labemail.js.
+//
+//   safetyLabForm      POST {op:'who'}                      -> {canSend, configured}
+//                      POST {op:'submit', ...forma}         -> guarda la copia / envia / programa
+//                      POST {op:'schedule', subId, action}  -> cancel | reschedule | now | retry
+//   safetyLabQueueRun  cada minuto: manda el siguiente de la fila (uno por minuto)
+//
+// En functions/.env (no esta en git):
+//   FLOW_SAFETY_LAB_FORM=<URL del flujo "SAFETY - Lab submission">
+//   SAFETY_LAB_SENDERS=<operador>:<correo de la firma>,...   (quien puede enviar al lab)
+// Despliegue (solo estas dos; safetyReminders necesita su llave aparte):
+//   firebase deploy --only functions:safety:safetyLabForm,functions:safety:safetyLabQueueRun --project envirotrack-5173f
+const { FieldValue } = require("firebase-admin/firestore");
+const { buildLabEmail } = require("./labemail");
+function appEnviro() {
+  const { initializeApp, getApps } = require("firebase-admin/app");
+  return getApps().find((a) => a.name === "[DEFAULT]") || initializeApp();
+}
+const fsEnviro = () => require("firebase-admin/firestore").getFirestore(appEnviro());
+
+// Firma, web y direccion del correo: los mismos de EnviroTrack (private/labEmail)
+let _labCfg = { at: 0, cfg: {} };
+async function labEmailCfg() {
+  if (Date.now() - _labCfg.at < 5 * 60000) return _labCfg.cfg;
+  let c = {};
+  try {
+    const d = await fsEnviro().doc("private/labEmail").get();
+    c = d.exists ? d.data() : {};
+    if (c && typeof c.json === "string") c = JSON.parse(c.json);
+  } catch (e) { console.warn("[labEmail] config", e.message); c = {}; }
+  _labCfg = { at: Date.now(), cfg: c || {} };
+  return _labCfg.cfg;
+}
+
+const LAB = require("./labsend")({
+  dbE: fsEnviro, dbC: fsCaputo, FieldValue, buildLabEmail, emailCfg: labEmailCfg,
+  flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
+});
+
+// Aqui SI hace falta la sesion (nada de "modo estreno"): el operador sale del pase
+async function quienEs(req) {
+  const h = String(req.get("authorization") || "");
+  const tok = h.startsWith("Bearer ") ? h.slice(7) : "";
+  if (!tok) return null;
+  try {
+    const d = await authCaputo().verifyIdToken(tok);
+    if (!d.op) return null;
+    const a = await fsCaputo().doc("access/" + d.op).get();
+    if (!a.exists || a.get("active") !== true) return null;
+    return { op: String(d.op), name: String(a.get("name") || "") };
+  } catch (e) {
+    return null;
+  }
+}
+const RITMO_LAB = new Map();
+function demasiadasLab(clave) {
+  const ahora = Date.now(), v = RITMO_LAB.get(clave);
+  if (!v || ahora - v.desde > 10 * 60000) { RITMO_LAB.set(clave, { desde: ahora, n: 1 }); return false; }
+  v.n++;
+  return v.n > 40;
+}
+
+exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB", timeoutSeconds: 180 }), async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
+  if (!origenValido(req)) { res.status(403).json({ ok: false, error: "origin not allowed" }); return; }
+  const who = await quienEs(req);
+  if (!who) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
+  const b = req.body || {};
+  const op = String(b.op || "");
+  try {
+    if (op === "who") {
+      res.status(200).json({ ok: true, canSend: LAB.canSend(who.op), configured: !!process.env.FLOW_SAFETY_LAB_FORM });
+      return;
+    }
+    if (demasiadasLab(who.op)) { res.status(429).json({ ok: false, error: "too many forms, try later" }); return; }
+    if (op === "submit") { res.status(200).json(Object.assign({ ok: true }, await LAB.submit(who, b))); return; }
+    if (op === "schedule") { res.status(200).json(Object.assign({ ok: true }, await LAB.schedule(who, b))); return; }
+    res.status(400).json({ ok: false, error: "unknown op" });
+  } catch (e) {
+    if (e instanceof LAB.Rechazo) { res.status(e.status).json({ ok: false, error: e.message }); return; }
+    console.error("safetyLabForm", e);
+    res.status(500).json({ ok: false, error: "server error" });
+  }
+});
+
+exports.safetyLabQueueRun = onSchedule({
+  schedule: "every 1 minutes", region: REGION, secrets: [CAPUTO_SA],
+  memory: "256MiB", timeoutSeconds: 150, maxInstances: 1,
+}, async () => {
+  const r = await LAB.runOnce();
+  if (r) console.log("[labSend]", JSON.stringify(r));
+});

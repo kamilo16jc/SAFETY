@@ -17,6 +17,7 @@ var NX_SCREEN_NOTES={
  'screen-yeast':'Track incubation dates, plate readings and pending samples.',
  'screen-lab':'Organize samples and their laboratory workflow.',
  'screen-labels':'One label for the box of samples to the customer: type the product numbers and print.',
+ 'screen-labsubs':'Every lab form saved in SharePoint or e-mailed to the laboratory, with who and when.',
  'screen-raw':'Record incoming material checks and plate results.',
  'screen-dry':'Manage samples and quality results for Dry 1935.',
  'screen-formag':'Keep Formag sample records in one workspace.',

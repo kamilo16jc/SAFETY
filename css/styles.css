@@ -3503,3 +3503,15 @@ body.ui-fluent .nfield input.ninput[readonly]:focus{border-color:var(--border);b
 
 /* Sample Labels: en la PC el producto y la descripcion con ancho comodo; en el telefono, lo que quepa */
 @media (min-width:768px){ #lb-prod{min-width:240px} #lb-sheet input.cell.lb-desc{min-width:260px} }
+
+/* Formas del lab: enviar al laboratorio y Lab Submissions (js/modules/lab-send.js, 9 dic 2026) */
+.lf-acts{white-space:nowrap}
+.lf-acts .ico-btn.sm + .ico-btn.sm{margin-left:4px}
+.lsb-sub{font-size:11px;margin-top:2px;white-space:normal}
+.ls-box{max-width:520px}
+.ls-lbl{display:block;font-size:11px;font-weight:700;color:var(--muted);margin:0 0 4px}
+.ls-row{display:flex;gap:12px}
+.ls-row > div{flex:1;min-width:0}
+#ls-modal .field{margin-bottom:0}
+.ls-acts{justify-content:flex-end;gap:8px}
+#lsb-sheet td.lsb-file{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

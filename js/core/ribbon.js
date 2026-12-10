@@ -25,7 +25,7 @@ var RIBBON_GROUPS = {
   ],
   lab: [
     {n:'Análisis',      s:['screen-analysis','screen-yeast']},
-    {n:'Laboratorio',   s:['screen-lab','screen-labels']},
+    {n:'Laboratorio',   s:['screen-lab','screen-labels','screen-labsubs']},
     {n:'Materia prima', s:['screen-raw','screen-dry','screen-formag','screen-rd']},
     {n:'Grilling',      s:['screen-grilling']},
     {n:'Consulta',      s:['screen-shift','screen-lotsearch']}
