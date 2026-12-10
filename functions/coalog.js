@@ -74,8 +74,10 @@ const SOFT = ["C", "E"];
 // una muestra que ya existe no se cambian.
 // Y de ida, en las filas de ella (FILL): SAFETY solo llena celdas VACIAS de
 // esas columnas (placas, resultados...); lo que ella escribio no se toca.
-const REV_DRY = true;                  // true = solo dice que haria (no escribe en SAFETY)
-const FILL = [];                       // columnas que SAFETY llena en filas de ella (vacio = ninguna)
+// Encendido el 10 dic 2026 con el OK del usuario ("hazlo si"), tras la prueba en seco
+// (29 filas leidas, 16 nuevas, 0 duplicadas, 0 conflictos).
+const REV_DRY = false;                 // true = solo dice que haria (no escribe en SAFETY)
+const FILL = "IJKLMNOPQRSTUVWXY".split("");   // columnas que SAFETY llena (si estan vacias) en filas de ella
 const READ_DAYS = 21;
 const READ_MAX = 900;                  // filas por lectura
 const MAX_NEW = 150;                   // muestras nuevas por vuelta
@@ -357,6 +359,8 @@ module.exports = (deps) => {
         const nv = deSafety(c, p.a);
         if (eq(ev, nv)) { base[c] = ev; return; }
         const b = p.base[c];
+        // lo borraron en SAFETY y en la hoja sigue igual: se respeta (la hoja no se vacia nunca)
+        if (!nv && b != null && eq(ev, b)) return;
         if (!nv || (b != null && eq(nv, b))) { nuevo[c] = ev; base[c] = ev; return; }
         if (b != null && eq(ev, b)) return;               // lo cambiaron en SAFETY: va de ida
         // en el log solo los numeros (sin nombres): ayuda a ver si es formato
