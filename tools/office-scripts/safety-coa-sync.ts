@@ -1,10 +1,15 @@
 // SAFETY COA sync (Office Script del archivo "COA Sample Analysis 2025-2026.xlsx")
 // Lo corre el flujo "SAFETY - Lab submission" (op coaSync) con lo que manda la
-// funcion safetyCoaLogRun. Busca cada muestra por Date + ID (y el Product #):
-// si la fila existe llena lo que falta, si no existe la agrega al final.
-// Reglas (pedido del usuario, 9 dic 2026: no borrar informacion):
-//   nunca deja una celda vacia, nunca toca una formula, nunca borra filas;
-//   una celda con otro valor solo se cambia si ese valor lo puso SAFETY (prev).
+// funcion safetyCoaLogRun. Reglas del usuario (9 dic 2026):
+//   - no borrar informacion: nunca deja una celda vacia, nunca toca una formula,
+//     nunca borra ni mueve filas;
+//   - las filas que escribe la persona del equipo NO se tocan (ni las celdas
+//     vacias): SAFETY solo escribe en las filas que SAFETY agrego (own);
+//   - nunca duplicar: no agrega si ese dia ya hay una fila con ese # (de quien
+//     sea) o si la muestra ya esta con otro # (mismo Product #, y LOT / Order /
+//     PO iguales o vacios).
+//   En las filas de SAFETY: llena lo vacio y cambia solo lo que SAFETY puso
+//   antes (prev); si la persona cambio algo, eso se respeta (conflict).
 // Se escribe a mano en el editor de Office Scripts: cada cambio aqui = pegarlo
 // otra vez en el script del OneDrive del usuario.
 interface Fila {
@@ -12,6 +17,7 @@ interface Fila {
   date: number;
   seq: number;
   product: string;
+  own: boolean;
   alt: number[];
   vals: { [col: string]: string | number };
   prev: { [col: string]: string | number };
@@ -53,15 +59,46 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
   if (last < 3) {
     return JSON.stringify({ ok: false, error: "empty sheet" });
   }
-  const keys = ws.getRange("A3:D" + last).getValues();
+  const keys = ws.getRange("A3:H" + last).getValues();
   const found: number[] = [];
+  const why: string[] = [];
   let top = last;
   for (const f of p.rows) {
-    let r = buscar(keys, f.date, f.seq, f.product);
-    if (r === 0 && f.alt.length === 2) {
-      r = buscar(keys, f.alt[0], f.alt[1], f.product);
+    const prods = [f.product];
+    if (f.own && !vacio(f.prev["D"])) {
+      prods.push(String(f.prev["D"]));
+    }
+    let r = 0;
+    for (const pr of prods) {
+      if (r === 0) {
+        r = exacta(keys, f.date, f.seq, pr);
+      }
+      if (r === 0 && f.alt.length === 2) {
+        r = exacta(keys, f.alt[0], f.alt[1], pr);
+      }
+    }
+    let w = "";
+    if (r > last) {
+      r = -r;
+      w = "dup";
+    } else if (r > 0 && !f.own) {
+      r = -r;
+      w = "theirs";
+    } else if (r === 0) {
+      const g = gemela(keys, f);
+      const o = ocupado(keys, f.date, f.seq);
+      if (g !== 0) {
+        r = -g;
+        w = "dup";
+      } else if (o !== 0) {
+        r = -o;
+        w = "#";
+      } else {
+        keys.push([f.vals["A"], f.vals["B"], f.vals["C"], f.product, f.vals["E"], f.vals["F"], f.vals["G"], f.vals["H"]]);
+      }
     }
     found.push(r);
+    why.push(w);
     if (r > 0 && r < top) {
       top = r;
     }
@@ -78,7 +115,12 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
     const h: Hecho = { key: f.key, status: "", row: Math.abs(r), wrote: {}, conflicts: [] };
     out.push(h);
     if (r < 0) {
-      h.status = "conflict";
+      if (why[i] === "theirs") {
+        h.status = "theirs";
+      } else {
+        h.status = "conflict";
+        h.conflicts.push(why[i]);
+      }
       continue;
     }
     if (r === 0) {
@@ -133,26 +175,44 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
   return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out });
 }
 
-function buscar(keys: (string | number | boolean)[][], d: number, s: number, prod: string): number {
-  let libre = 0;
-  let otro = 0;
+function exacta(keys: (string | number | boolean)[][], d: number, s: number, prod: string): number {
   for (let i = keys.length - 1; i >= 0; i--) {
     const k = keys[i];
-    if (serie(k[0]) !== d || numero(k[1]) !== s) {
-      continue;
-    }
-    const dp = codigo(k[3]);
-    if (dp === codigo(prod)) {
+    if (serie(k[0]) === d && numero(k[1]) === s && codigo(k[3]) === codigo(prod)) {
       return i + 3;
     }
-    if (dp === "" && libre === 0) {
-      libre = i + 3;
-    }
-    if (dp !== "" && otro === 0) {
-      otro = -(i + 3);
+  }
+  return 0;
+}
+
+function ocupado(keys: (string | number | boolean)[][], d: number, s: number): number {
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const k = keys[i];
+    if (serie(k[0]) === d && numero(k[1]) === s) {
+      return i + 3;
     }
   }
-  return libre !== 0 ? libre : otro;
+  return 0;
+}
+
+function gemela(keys: (string | number | boolean)[][], f: Fila): number {
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const k = keys[i];
+    if (serie(k[0]) !== f.date || codigo(k[3]) !== codigo(f.product)) {
+      continue;
+    }
+    if (junta(k[5], f.vals["F"]) && junta(k[6], f.vals["G"]) && junta(k[7], f.vals["H"])) {
+      return i + 3;
+    }
+  }
+  return 0;
+}
+
+function junta(a: string | number | boolean, b: string | number): boolean {
+  if (vacio(a) || vacio(b)) {
+    return true;
+  }
+  return igual(a, b) || codigo(a) === codigo(b);
 }
 
 function poner(ws: ExcelScript.Worksheet, c: string, row: number, v: string | number, fmt: string, dry: boolean) {

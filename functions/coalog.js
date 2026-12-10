@@ -9,14 +9,19 @@
 // cambiaron desde la ultima vez se mandan al flujo "SAFETY - Lab submission"
 // con op:'coaSync'. El flujo corre el Office Script "SAFETY COA sync"
 // (tools/office-scripts/safety-coa-sync.ts) sobre el archivo, y ese script:
-//   · busca la fila por Date + ID (+ Product #); si no esta, la agrega al final
-//     con el formato de la fila de arriba (sin el color de relleno)
-//   · nunca deja una celda vacia ni toca formulas ni borra filas
-//   · una celda que ya tiene OTRO valor solo se cambia si ese valor lo habia
-//     puesto SAFETY (prev); si no, es un "conflicto" y se deja como esta
-//   · si en ese Date + ID hay OTRO producto, no toca nada (conflicto)
-// Customer y Cheese se dejan como los escribio el equipo si ya tienen algo
-// (los nombres del equipo no siempre son los del catalogo de SAFETY).
+//   · las filas que escribe la persona del equipo NO se tocan nunca, ni las
+//     celdas vacias ("theirs"): SAFETY solo escribe en las filas que SAFETY
+//     agrego (own, guardado aqui cuando la agrega)
+//   · nunca duplica: si ese dia ya hay una fila con ese # (de quien sea) o la
+//     misma muestra con otro # (Product # + LOT/Order/PO iguales o vacios), no
+//     agrega nada (conflicto "#" / "dup")
+//   · si no esta, la agrega al final con el formato de la fila de arriba (sin
+//     el color de relleno)
+//   · en sus filas: nunca deja una celda vacia ni toca formulas ni borra filas;
+//     cambia solo lo que SAFETY habia puesto (prev); si la persona cambio algo,
+//     se respeta (conflicto)
+// Customer y Cheese en filas de SAFETY: si alguien les cambio el nombre se
+// deja asi (los nombres del equipo no siempre son los del catalogo de SAFETY).
 //
 // No van: las copias de stock por cliente (stockOf: la fila es la muestra) ni
 // las muestras de antes de SINCE (lo de antes ya lo paso el equipo a mano).
@@ -33,6 +38,7 @@ const DRY = true;                      // true = el script solo dice que haria
 const LAST = "Y";
 const BATCH = 40;                      // filas por llamada al flujo
 const MAX_CALLS = 4;                   // llamadas por vuelta
+const ESPERA_ERROR_MS = 30 * 60 * 1000;  // tras un error, la siguiente vuelta
 const LEASE_MS = 4 * 60 * 1000;
 // Encabezados de la fila 2 (en minusculas, sin espacios de mas): si el equipo
 // mueve columnas el script no escribe nada y avisa
@@ -147,8 +153,16 @@ module.exports = (deps) => {
     opts = opts || {};
     if (!flowUrl()) return null;
     const now = opts.now || Date.now();
+    // despues de un error (conexion vencida, hoja sin abrir...) espera 30 min
+    // para no llamar al flujo cada 5 minutos mientras sigue fallando
+    if (!opts.force) {
+      const ult = await stateRef().get();
+      if (ult.exists && ult.get("ok") === false && now - (ult.get("at") || 0) < ESPERA_ERROR_MS) {
+        return { waiting: true };
+      }
+    }
     if (!(await tomarTurno(now))) return { busy: true };
-    const res = { sent: 0, added: 0, updated: 0, same: 0, conflict: 0, skipped: 0, calls: 0, dry };
+    const res = { sent: 0, added: 0, updated: 0, same: 0, theirs: 0, conflict: 0, skipped: 0, calls: 0, dry };
     try {
       const today = hoy(new Date(now));
       let desde = masDias(today, opts.wide ? -60 : -7);
@@ -170,7 +184,7 @@ module.exports = (deps) => {
         const reintento = opts.wide && st && (st.status === "conflict" || (st.conflicts || []).length);
         if (st && st.hash === hash && !reintento && !st.dryRun) { res.skipped++; return; }
         const alt = st && (st.date !== vals.A || st.seq !== vals.B) && st.date && st.seq ? [st.date, st.seq] : [];
-        pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt });
+        pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt, own: !!(st && st.own) });
       });
       // en orden de captura: las nuevas quedan abajo en el orden del dia
       pend.sort((x, y) => (x.vals.A - y.vals.A) || (x.vals.B - y.vals.B));
@@ -186,7 +200,7 @@ module.exports = (deps) => {
           const parte = lista.slice(i, i + BATCH);
           const pedido = {
             sheet: hoja, last: LAST, check: CHECK, soft: SOFT, dry,
-            rows: parte.map((p) => ({ key: String(p.a.id), date: p.vals.A, seq: p.vals.B, product: p.vals.D,
+            rows: parte.map((p) => ({ key: String(p.a.id), date: p.vals.A, seq: p.vals.B, product: p.vals.D, own: p.own,
               alt: p.alt, vals: p.vals, prev: p.prev })),
           };
           res.calls++;
@@ -214,6 +228,8 @@ module.exports = (deps) => {
               doc.hash = p.hash;
               doc.dryRun = false;
               doc.prev = Object.assign({}, p.prev, r.wrote || {});
+              // la fila la agrego SAFETY: solo en esas vuelve a escribir (las del equipo no se tocan)
+              if (r.status === "added") doc.own = true;
             }
             batch.set(rowsCol().doc(String(p.a.id)), doc, { merge: true });
           });
