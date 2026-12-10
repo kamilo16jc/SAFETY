@@ -52,6 +52,8 @@ function setAnalysisValue(id, field, value){
   var v = String(value==null?'':value).trim();
   logAnalysisChange(a, field, a[field], v);
   a[field] = v;
+  // dia del resultado: la columna Date (W) del Excel COA Sample Analysis del equipo
+  if(field === 'result' && v && !a.resultAt) a.resultAt = localDateStr();
   a.editedAt = localISOStr();
   a.editedBy = currentUser ? currentUser.name : '—';
   saveDB(db,'analysis');

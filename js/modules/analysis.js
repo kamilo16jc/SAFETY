@@ -380,6 +380,8 @@ function saveAnalysisFields(id, obj){
   });
   anStampTester(a);
   if('order' in (obj||{})) anVincularOrden(a);
+  // dia del resultado: la columna Date (W) del Excel COA Sample Analysis del equipo
+  if('result' in (obj||{}) && a.result && !a.resultAt) a.resultAt = localDateStr();
   a.editedAt = localISOStr();
   a.editedBy = currentUser ? currentUser.name : '\u2014';
   saveDB(db,'analysis');

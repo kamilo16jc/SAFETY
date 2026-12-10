@@ -528,3 +528,20 @@ exports.safetyLabQueueRun = onSchedule({
   const r = await LAB.runOnce();
   if (r) console.log("[labSend]", JSON.stringify(r));
 });
+
+// ===== SAFETY → EXCEL "COA Sample Analysis" DEL EQUIPO (functions/coalog.js) =====
+// Cada 5 minutos: las muestras de Sample Analysis que cambiaron van a la hoja
+// COA<año> por el mismo flujo de las formas (op 'coaSync' → Office Script
+// "SAFETY COA sync"). Una vez por hora repasa 60 dias y los conflictos.
+// Despliegue: firebase deploy --only functions:safety:safetyCoaLogRun --project envirotrack-5173f
+const COA_LOG = require("./coalog")({
+  dbE: fsEnviro, dbC: fsCaputo,
+  flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
+});
+exports.safetyCoaLogRun = onSchedule({
+  schedule: "every 5 minutes", region: REGION, secrets: [CAPUTO_SA],
+  memory: "512MiB", timeoutSeconds: 300, maxInstances: 1,
+}, async () => {
+  const r = await COA_LOG.runOnce({ wide: new Date().getUTCMinutes() < 5 });
+  if (r) console.log("[coaLog]", JSON.stringify(r));
+});
