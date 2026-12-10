@@ -439,6 +439,7 @@ exports.safetyPushKey = onRequest(Object.assign({}, OPTS, { secrets: [VAPID_PRIV
 //
 //   safetyLabForm      POST {op:'who'}                      -> {canSend, configured}
 //                      POST {op:'submit', ...forma}         -> guarda la copia / envia / programa
+//                      POST {op:'submit', forms:[...], sendToLab:true} -> varias formas en UN correo
 //                      POST {op:'schedule', subId, action}  -> cancel | reschedule | now | retry
 //   safetyLabQueueRun  cada minuto: manda el siguiente de la fila (uno por minuto)
 //
@@ -497,7 +498,7 @@ function demasiadasLab(clave) {
   return v.n > 40;
 }
 
-exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB", timeoutSeconds: 180 }), async (req, res) => {
+exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB", timeoutSeconds: 300 }), async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
   if (!origenValido(req)) { res.status(403).json({ ok: false, error: "origin not allowed" }); return; }
   const who = await quienEs(req);
@@ -522,7 +523,7 @@ exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB"
 
 exports.safetyLabQueueRun = onSchedule({
   schedule: "every 1 minutes", region: REGION, secrets: [CAPUTO_SA],
-  memory: "256MiB", timeoutSeconds: 150, maxInstances: 1,
+  memory: "512MiB", timeoutSeconds: 300, maxInstances: 1,
 }, async () => {
   const r = await LAB.runOnce();
   if (r) console.log("[labSend]", JSON.stringify(r));

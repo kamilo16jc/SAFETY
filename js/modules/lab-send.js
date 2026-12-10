@@ -12,6 +12,8 @@
 //     asunto, pickup, enviar ahora o programar; a los mismos correos del lab.
 //   · Pantalla Lab Submissions: que se guardo, que se envio, quien y cuando;
 //     cancelar / cambiar la hora / mandar ya / reintentar.
+//   · Varias formas en UN correo (9 dic 2026): en "Ready to submit" se marcan
+//     las casillas y "Send in one e-mail"; cada forma guarda su copia y su fila.
 // El servidor (functions/labsend.js) escribe la bitacora labSubmissions; aqui
 // solo se lee (window.labSubsWatch en js/core/firebase.js).
 var LS_URL = window.NEXORA_EMULATORS
@@ -157,6 +159,14 @@ function lsAsunto(x, pickup){
     lsPlural(x.rows.length, 'product', 'products')+(pickup ? ' · Pickup '+lsMdy(pickup) : '');
 }
 
+// Varias formas: el mismo asunto que arma el servidor (labemail.js defaultSubject)
+function lsAsuntoVarios(xs, pickup){
+  var dias = xs.map(function(x){ return x.group.date; }).filter(function(d, i, a){ return a.indexOf(d) === i; }).sort();
+  var prod = xs.reduce(function(t, x){ return t + x.rows.length; }, 0);
+  return 'Sample submissions · Caputo Cheese · '+lsPlural(xs.length, 'customer', 'customers')+' · '+
+    dias.map(lsMdy).join(', ')+' · '+lsPlural(prod, 'product', 'products')+(pickup ? ' · Pickup '+lsMdy(pickup) : '');
+}
+
 // ---- Copia en SharePoint (al descargar la forma; para todos) ----
 function lsGuardarCopia(x){
   lsQuienEs().then(function(q){
@@ -190,15 +200,19 @@ function sendLabForm(key, date){
         p.op = 'submit'; p.sendToLab = true;
         p.subject = mail.subject; p.pickupDate = mail.pickupDate; p.sendAt = mail.sendAt;
         toast(mail.sendAt ? 'Scheduling…' : 'Sending to the laboratory…');
-        return lsCall(p).then(function(r){ lsResultado(r, x, mail); });
+        return lsCall(p).then(function(r){ lsResultado(r, [x], mail); });
       });
     });
   }).catch(labFormError);
 }
-function lsResultado(r, x, mail){
-  var j = r.j || {}, g = x.group, que = g.customer.company+' · '+g.date+' · '+lsPlural(x.rows.length, 'product', 'products');
+// xs = las formas que iban en ese correo (una o varias)
+function lsResultado(r, xs, mail){
+  var j = r.j || {}, x = xs[0], g = x.group, varias = xs.length > 1;
+  var que = varias
+    ? lsPlural(xs.length, 'form', 'forms')+' in one e-mail: '+xs.map(function(y){ return y.group.customer.company+' · '+y.group.date; }).join(', ')
+    : g.customer.company+' · '+g.date+' · '+lsPlural(x.rows.length, 'product', 'products');
   var quien = currentUser ? currentUser.name : '—';
-  if(j.duplicate){ toast('This form was just sent — check Lab Submissions'); return; }
+  if(j.duplicate){ toast((varias ? 'These forms were' : 'This form was')+' just sent — check Lab Submissions'); return; }
   if(!(r.status === 200 && j.ok)){
     var msg = r.status === 401 ? 'Sign in again to send' :
               r.status === 503 ? 'Sending to the lab is not set up yet' :
@@ -207,7 +221,8 @@ function lsResultado(r, x, mail){
     return;
   }
   // Lo que va en la forma queda enviado (igual que al descargarla)
-  if(typeof markGroupSent === 'function') markGroupSent(g);
+  if(typeof markGroupSent === 'function') xs.forEach(function(y){ markGroupSent(y.group); });
+  if(varias){ lsElegidas = {}; if(typeof renderLabForms === 'function') renderLabForms(); }
   if(j.scheduled){
     logActivity('lab', 'Lab form scheduled', que+' · '+lsHora(j.sendAt), quien);
     toast('Scheduled: goes to the lab '+lsHora(j.sendAt)+'. You can close the app.');
@@ -219,7 +234,65 @@ function lsResultado(r, x, mail){
                      : 'In line: goes to the lab in about '+Math.max(1, Math.round((j.waitSec || 60) / 60))+' min');
     return;
   }
-  toast(j.copy === 'failed' ? 'Sent to the laboratory ✓ · the SharePoint copy failed' : 'Sent to the laboratory ✓');
+  var listo = varias ? lsPlural(xs.length, 'form', 'forms')+' sent to the laboratory in one e-mail ✓' : 'Sent to the laboratory ✓';
+  toast(j.copy === 'failed' ? listo+' · a SharePoint copy failed' : listo);
+}
+
+// ---- Varias formas en un correo ----
+var lsElegidas = {};                      // 'llave|dia' -> {key, date}
+function lsElegida(key, date){ return !!lsElegidas[key+'|'+date]; }
+function lsElegir(key, date, si){
+  var k = key+'|'+date;
+  if(si) lsElegidas[k] = {key:key, date:date}; else delete lsElegidas[k];
+  lsBarra();
+}
+// Lo marcado que ya no esta en la lista (otras fechas) se suelta
+function lsPodar(groups){
+  var hay = {};
+  groups.forEach(function(g){ hay[custKey(g.customer)+'|'+g.date] = 1; });
+  Object.keys(lsElegidas).forEach(function(k){ if(!hay[k]) delete lsElegidas[k]; });
+}
+function lsLimpiarElegidas(){ lsElegidas = {}; if(typeof renderLabForms === 'function') renderLabForms(); }
+function lsBarra(){
+  var bar = document.getElementById('lf-picked');
+  if(!bar) return;
+  var n = Object.keys(lsElegidas).length;
+  bar.innerHTML = n
+    ? '<b>'+n+'</b> form'+(n === 1 ? '' : 's')+' selected'+
+      (n >= 2 ? ' <button class="sheet-btn" onclick="sendLabForms()">Send in one e-mail</button>'
+              : ' <span class="soft">· pick another one to send them together</span>')+
+      ' <button class="sheet-btn" onclick="lsLimpiarElegidas()">Clear</button>'
+    : '';
+  bar.style.display = n ? 'flex' : 'none';
+}
+function sendLabForms(){
+  if(!lsPuedeEnviar()){ toast('Only the lab sender can email the laboratory'); return; }
+  var lista = Object.keys(lsElegidas).map(function(k){ return lsElegidas[k]; });
+  if(lista.length < 2){ toast('Pick at least two forms'); return; }
+  if(lista.length > 10){ toast('Up to 10 forms in one e-mail'); return; }
+  var antes = lista.filter(function(e){
+    return lsSubsDe(e.key, e.date).some(function(s){ return s.sendToLab && /Sent|Scheduled|In line|Sending/.test(s.status); });
+  });
+  if(antes.length && !confirm(lsPlural(antes.length, 'of these forms was', 'of these forms were')+
+      ' already sent or scheduled.\n\nSending again emails the laboratory a second time. Continue?')) return;
+  // Se arman una por una (cada una puede preguntar por filas incompletas)
+  var xs = [];
+  lista.reduce(function(p, e){
+    return p.then(function(){ return labFormBuild(e.key, e.date).then(function(x){ xs.push(x); }); });
+  }, Promise.resolve()).then(function(){
+    xs.sort(function(a, b){ return String(a.group.date).localeCompare(String(b.group.date)) ||
+      String(a.group.customer.company).localeCompare(String(b.group.customer.company)); });
+    return lsVentana({xs:xs});
+  }).then(function(mail){
+    if(!mail) return;
+    return Promise.all(xs.map(lsPaquete)).then(function(ps){
+      var b = {op:'submit', sendToLab:true, subject:mail.subject, pickupDate:mail.pickupDate, sendAt:mail.sendAt,
+               forms:ps.map(function(p){ return {fileBase:p.fileBase, contentBase64:p.contentBase64, customer:p.customer,
+                                                 customerKey:p.customerKey, date:p.date, rows:p.rows}; })};
+      toast(mail.sendAt ? 'Scheduling…' : 'Sending '+xs.length+' forms to the laboratory…');
+      return lsCall(b).then(function(r){ lsResultado(r, xs, mail); });
+    });
+  }).catch(labFormError);
 }
 
 // ---- La ventana (enviar, o cambiar la hora de uno programado) ----
@@ -230,11 +303,16 @@ function lsVentana(o){
   var $ = function(id){ return document.getElementById(id); };
   var cambiar = !!o.cambiar;
   $('ls-title').textContent = cambiar ? 'Change the send time' : 'Send to the laboratory';
-  var x = o.x;
-  var muestras = x ? lsFilas(x).reduce(function(t, r){ return t + r.n; }, 0) : 0;
-  $('ls-info').textContent = x
+  var xs = o.xs || null, x = o.x || (xs ? xs[0] : null);
+  var cuenta = function(y){ return lsFilas(y).reduce(function(t, r){ return t + r.n; }, 0); };
+  var muestras = xs ? xs.reduce(function(t, y){ return t + cuenta(y); }, 0) : x ? cuenta(x) : 0;
+  var prods = xs ? xs.reduce(function(t, y){ return t + y.rows.length; }, 0) : 0;
+  $('ls-info').textContent = xs
+    ? lsPlural(xs.length, 'form', 'forms')+' in one e-mail ('+xs.map(function(y){ return y.group.customer.company; }).join(', ')+') · '+
+      lsPlural(prods, 'product', 'products')+' · '+lsPlural(muestras, 'sample', 'samples')
+    : x
     ? x.group.customer.company+' · collected '+lsMdy(x.group.date)+' · '+lsPlural(x.rows.length, 'product', 'products')+' · '+lsPlural(muestras, 'sample', 'samples')
-    : (o.cambiar.customer+' · collected '+lsMdy(o.cambiar.date));
+    : (o.cambiar.customer+' · collected '+lsMdy(o.cambiar.date)+(o.cambiar.batchSize > 1 ? ' · goes in one e-mail with '+lsPlural(o.cambiar.batchSize - 1, 'other form', 'other forms') : ''));
   $('ls-mail').style.display = cambiar ? 'none' : '';
   $('ls-when-wrap').style.display = cambiar ? 'none' : '';
   $('ls-pickup').value = lsDia(1);
@@ -243,7 +321,7 @@ function lsVentana(o){
   $('ls-date').value = (actual && !isNaN(actual)) ? actual.getFullYear()+'-'+String(actual.getMonth()+1).padStart(2,'0')+'-'+String(actual.getDate()).padStart(2,'0') : lsDia(1);
   $('ls-time').value = (actual && !isNaN(actual)) ? String(actual.getHours()).padStart(2,'0')+':'+String(actual.getMinutes()).padStart(2,'0') : '07:00';
   var tocado = false, asunto = $('ls-subject');
-  function llenarAsunto(){ if(x && !tocado) asunto.value = lsAsunto(x, $('ls-pickup').value); }
+  function llenarAsunto(){ if(x && !tocado) asunto.value = xs ? lsAsuntoVarios(xs, $('ls-pickup').value) : lsAsunto(x, $('ls-pickup').value); }
   function verCuando(){
     var luego = $('ls-when').value === 'later';
     $('ls-later').style.display = luego ? 'flex' : 'none';
@@ -338,6 +416,7 @@ function renderLabSubs(cargando, err){
       var extra = '';
       if(s.error && /failed|In line/.test(s.status)) extra = '<div class="soft lsb-sub">'+esc(s.error)+'</div>';
       else if(s.sendToLab && s.copy === 'failed') extra = '<div class="soft lsb-sub">The SharePoint copy failed</div>';
+      if(s.batchSize > 1) extra += '<div class="soft lsb-sub">In one e-mail with '+lsPlural(s.batchSize - 1, 'other form', 'other forms')+'</div>';
       var acts = '';
       if(puede){
         var id = esc(s.id);
@@ -373,6 +452,8 @@ function lsAccion(id, accion){
   var s = lsLista.concat(lsSubs).filter(function(x){ return x.id === id; })[0];
   if(!s) return;
   var que = s.customer+' · '+lsMdy(s.date);
+  // Va sobre el correo entero: las formas que van juntas cambian juntas
+  if(s.batchSize > 1) que += ' and the '+lsPlural(s.batchSize - 1, 'other form', 'other forms')+' in the same e-mail';
   var paso;
   if(accion === 'cancel'){
     if(!confirm('Cancel sending '+que+' to the laboratory?')) return;

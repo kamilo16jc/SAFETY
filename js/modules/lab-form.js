@@ -345,11 +345,15 @@ function renderLabForms(){
   if(typeof labFilters === 'function') labFilters();
   var groups = labFormGroups().filter(function(g){ return inScope(g.date, labFrom, labTo, false); });
   if(!groups.length){ el.innerHTML=''; return; }
+  // Quien envia al lab puede marcar varias para mandarlas en UN correo (9 dic 2026)
+  var elegir = typeof lsPuedeEnviar === 'function' && lsPuedeEnviar() && typeof lsElegir === 'function';
+  if(elegir) lsPodar(groups);
   // Una fila por cliente y día, con el icono que genera su forma
   el.innerHTML =
     '<div class="sec-label">Ready to submit</div>'+
+    (elegir ? '<div class="picked-bar" id="lf-picked" style="display:none"></div>' : '')+
     '<div class="sheet-wrap"><table class="sheet"><thead><tr>'+
-      '<th class="rn">#</th><th>Customer</th><th>Date</th><th class="num">Products</th>'+
+      '<th class="rn">#</th>'+(elegir ? '<th></th>' : '')+'<th>Customer</th><th>Date</th><th class="num">Products</th>'+
       '<th>Form</th><th class="wide">Status</th><th></th>'+
     '</tr></thead><tbody>'+
     groups.map(function(g, i){
@@ -360,6 +364,9 @@ function renderLabForms(){
                                   : '<span class="pill warn">'+g.sent+' of '+g.runs.length+' sent</span>');
       return '<tr'+(g.sent===g.runs.length?' class="done"':'')+'>'+
         '<td class="rn">'+(i+1)+'</td>'+
+        (elegir ? '<td class="mid"><input type="checkbox" aria-label="Pick to send in one e-mail"'+
+          (lsElegida(custKey(g.customer), g.date) ? ' checked' : '')+
+          ' onchange="lsElegir(\'' + esc(custKey(g.customer)) + '\',\'' + esc(g.date) + '\',this.checked)"></td>' : '')+
         '<td>'+esc(g.customer.company)+'</td>'+
         '<td class="soft">'+fmtDate(g.date)+'</td>'+
         '<td class="num">'+g.runs.length+'</td>'+
@@ -379,4 +386,5 @@ function renderLabForms(){
     }).join('')+
     '</tbody></table></div>';
   renderIcons(el);
+  if(elegir) lsBarra();
 }
