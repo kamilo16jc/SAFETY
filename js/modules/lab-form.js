@@ -4,17 +4,80 @@
 // que vive en Firestore. La plantilla se edita a nivel XML conservando el
 // estilo de cada celda: así el formato oficial queda intacto.
 
-// Escribe un valor en una celda conservando su estilo (atributo s)
-function xlsxSetCell(xml, ref, value){
+// Escribe un valor en una celda conservando su estilo (atributo s).
+// estilo(s) -> otro s: para la letra 10 centrada (labEstilos)
+function xlsxSetCell(xml, ref, value, estilo){
   var re = new RegExp('<c r="'+ref+'"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)');
   if(!re.test(xml)) return xml;
   return xml.replace(re, function(m, attrs){
     var s = /\ss="(\d+)"/.exec(attrs);
-    var sa = s ? ' s="'+s[1]+'"' : '';
+    var sv = s ? Number(s[1]) : 0;
+    if(estilo) sv = estilo(sv);
+    var sa = (s || estilo) ? ' s="'+sv+'"' : '';
     if(value===null || value===undefined || value==='') return '<c r="'+ref+'"'+sa+'/>';
     var v = String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     return '<c r="'+ref+'"'+sa+' t="inlineStr"><is><t xml:space="preserve">'+v+'</t></is></c>';
   });
+}
+
+// Todo lo que se llena va con letra 10 y centrado de lado a lado y de arriba
+// abajo (pedido del usuario, 9 dic 2026). Las plantillas traen letra 11 y
+// Codigo/Descripcion/Fecha/LOT a la izquierda. A cada estilo que se usa se le
+// hace UNA copia con letra 10 y centrado; bordes, relleno, tipo de letra y
+// las demas celdas de la plantilla quedan igual.
+// Recibe xl/styles.xml; devuelve {map(s) -> s nuevo, xml() -> styles.xml}, o
+// null si no lo entiende (entonces se llena como antes).
+function labEstilos(xml){
+  var fM = /<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(xml || '');
+  var xM = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml || '');
+  if(!fM || !xM) return null;
+  var fonts = fM[1].match(/<font\b[^>]*?(?:\/>|>[\s\S]*?<\/font>)/g) || [];
+  var xfs   = xM[1].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [];
+  if(!fonts.length || !xfs.length) return null;
+  function attr(a, k, v){
+    var re = new RegExp('\\s'+k+'="[^"]*"');
+    return re.test(a) ? a.replace(re, ' '+k+'="'+v+'"') : a+' '+k+'="'+v+'"';
+  }
+  function letra10(f){
+    if(/^<font\b[^>]*\/>$/.test(f)) return '<font><sz val="10"/></font>';
+    if(/<sz\b[^>]*\/>/.test(f)) return f.replace(/<sz\b[^>]*\/>/, '<sz val="10"/>');
+    return f.replace(/^<font\b[^>]*>/, function(o){ return o+'<sz val="10"/>'; });
+  }
+  var hechos = {};
+  function map(s){
+    s = Number(s) || 0;
+    if(hechos[s] !== undefined) return hechos[s];
+    var x = xfs[s];
+    if(!x){ hechos[s] = s; return s; }
+    var m = /^<xf\b([^>]*?)(\/?)>([\s\S]*?)(?:<\/xf>)?$/.exec(x);
+    var a = m[1], dentro = m[2] ? '' : m[3];
+    var fid = Number((/\sfontId="(\d+)"/.exec(a) || [0, 0])[1]);
+    var f = letra10(fonts[fid] || fonts[0]);
+    var nf = fonts.indexOf(f);
+    if(nf < 0){ fonts.push(f); nf = fonts.length - 1; }
+    a = attr(attr(attr(a, 'fontId', nf), 'applyFont', '1'), 'applyAlignment', '1');
+    if(/<alignment\b/.test(dentro)){
+      dentro = dentro.replace(/<alignment\b([^>]*?)(\/?)>/, function(mm, al, sc){
+        al = attr(attr(al.replace(/\s(?:indent|relativeIndent)="[^"]*"/g, ''), 'horizontal', 'center'), 'vertical', 'center');
+        return '<alignment'+al+sc+'>';
+      });
+    } else dentro = '<alignment horizontal="center" vertical="center"/>' + dentro;
+    xfs.push('<xf'+a+'>'+dentro+'</xf>');
+    hechos[s] = xfs.length - 1;
+    return hechos[s];
+  }
+  function lista(tag, items){
+    return function(m, at){
+      return '<'+tag+(/\scount="/.test(at) ? at.replace(/\scount="\d+"/, ' count="'+items.length+'"') : at)+'>'+items.join('')+'</'+tag+'>';
+    };
+  }
+  return {
+    map: map,
+    xml: function(){
+      return xml.replace(/<fonts\b([^>]*)>[\s\S]*?<\/fonts>/, lista('fonts', fonts))
+                .replace(/<cellXfs\b([^>]*)>[\s\S]*?<\/cellXfs>/, lista('cellXfs', xfs));
+    }
+  };
 }
 
 // MM/DD/YYYY, que es como las llena el laboratorio
@@ -157,33 +220,40 @@ function labFormBuild(customerKey, date){
       if(rows.some(function(r){ return r.marks.some(function(m){ return m.sheet==='chem'; }); })) needed.push(sheetFor('chem'));
       needed = needed.filter(Boolean);
 
-      return Promise.all(needed.map(load)).then(function(){
+      // Estilos: letra 10 y centrado en lo que se llena (labEstilos)
+      var est = null;
+      var stF = zip.file('xl/styles.xml');
+      var cargaEst = stF ? stF.async('string').then(function(x){ est = labEstilos(x); }) : Promise.resolve();
+
+      return Promise.all(needed.map(load).concat([cargaEst])).then(function(){
+        var fx = est ? est.map : null;
         rows.forEach(function(row, i){
           var rn = first + i;
           var micro = sheetFor('micro');
-          sheets[micro] = xlsxSetCell(sheets[micro], cols.code+rn,   row.code);
-          sheets[micro] = xlsxSetCell(sheets[micro], cols.sample+rn, row.sample);
-          sheets[micro] = xlsxSetCell(sheets[micro], cols.date+rn,   row.date);
-          sheets[micro] = xlsxSetCell(sheets[micro], cols.lot+rn,    row.lot);
+          sheets[micro] = xlsxSetCell(sheets[micro], cols.code+rn,   row.code,   fx);
+          sheets[micro] = xlsxSetCell(sheets[micro], cols.sample+rn, row.sample, fx);
+          sheets[micro] = xlsxSetCell(sheets[micro], cols.date+rn,   row.date,   fx);
+          sheets[micro] = xlsxSetCell(sheets[micro], cols.lot+rn,    row.lot,    fx);
 
           // Las pruebas de química van en su propia hoja: se repite la cabecera
           var chem = sheetFor('chem');
           var usesChem = row.marks.some(function(m){ return m.sheet==='chem'; });
           if(usesChem && chem && sheets[chem]!==undefined){
-            sheets[chem] = xlsxSetCell(sheets[chem], cols.code+rn,   row.code);
-            sheets[chem] = xlsxSetCell(sheets[chem], cols.sample+rn, row.sample);
-            sheets[chem] = xlsxSetCell(sheets[chem], cols.date+rn,   row.date);
-            sheets[chem] = xlsxSetCell(sheets[chem], cols.lot+rn,    row.lot);
+            sheets[chem] = xlsxSetCell(sheets[chem], cols.code+rn,   row.code,   fx);
+            sheets[chem] = xlsxSetCell(sheets[chem], cols.sample+rn, row.sample, fx);
+            sheets[chem] = xlsxSetCell(sheets[chem], cols.date+rn,   row.date,   fx);
+            sheets[chem] = xlsxSetCell(sheets[chem], cols.lot+rn,    row.lot,    fx);
           }
 
           // Marca X en la columna exacta de cada test de ESE producto
           row.marks.forEach(function(m){
             var path = sheetFor(m.sheet==='chem' ? 'chem' : 'micro');
-            if(path && sheets[path]!==undefined) sheets[path] = xlsxSetCell(sheets[path], m.col+rn, 'X');
+            if(path && sheets[path]!==undefined) sheets[path] = xlsxSetCell(sheets[path], m.col+rn, 'X', fx);
           });
         });
 
         Object.keys(sheets).forEach(function(p){ zip.file(p, sheets[p]); });
+        if(est) zip.file('xl/styles.xml', est.xml());
         return zip.generateAsync({type:'blob', compression:'DEFLATE'});
       }).then(function(blob){
         return {blob:blob, group:group, rows:rows, formName:formName};
