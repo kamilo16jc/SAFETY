@@ -501,7 +501,7 @@ function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: 
       h.getRange("J" + r).getFormat().getFill().setColor("#DDEBF7");
     }
   }
-  h.getRange("I3").setValue(a.now);
+  h.getRange("H4").setValue(a.now);
   return "ok " + marcadas + "/" + a.marks.length + " · " + todas.length + " lines";
 }
 
@@ -539,7 +539,7 @@ function armarHoja(h: ExcelScript.Worksheet) {
   h.getRange("A3:I4").setValues([
     ["This week", "=COUNTIFS(" + A + ",\">=\"&(TODAY()-WEEKDAY(TODAY(),3))," + G + ",\"✓ Ready\")", "ready",
       "=COUNTIFS(" + A + ",\">=\"&(TODAY()-WEEKDAY(TODAY(),3))," + G + ",\"✕ Not made\")", "not made",
-      "=COUNTIFS(" + G + ",\"✕ Not made\"," + J + ",\"\")", "not made, nobody checked yet", "Last check:", ""],
+      "=COUNTIFS(" + G + ",\"✕ Not made\"," + J + ",\"\")", "not made, nobody checked yet", "", ""],
     ["Today", "=COUNTIFS(" + A + ",\">=\"&TODAY()," + G + ",\"✓ Ready\")", "ready",
       "=COUNTIFS(" + A + ",\">=\"&TODAY()," + G + ",\"✕ Not made\")", "not made", "", "", "", ""],
   ]);
@@ -557,9 +557,15 @@ function armarHoja(h: ExcelScript.Worksheet) {
   pinta("F3", "#FFF2CC", "#7F6000");
   h.getRange("C3:C4").getFormat().getFont().setColor("#404040");
   h.getRange("E3:E4").getFormat().getFont().setColor("#404040");
+  // el texto de G3 es largo: a la izquierda para que se vea entero sobre H3 (vacia)
   h.getRange("G3").getFormat().getFont().setColor("#404040");
-  h.getRange("H3").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.right);
-  h.getRange("I3").setNumberFormat("m/d/yyyy h:mm AM/PM");
+  h.getRange("G3").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.left);
+  // la hora de la ultima revision va en H4 (ancha), con el texto en el formato
+  const lc = h.getRange("H4");
+  lc.setNumberFormat("\"Last check: \"m/d/yyyy h:mm AM/PM");
+  lc.getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.right);
+  lc.getFormat().getFont().setColor("#595959");
+  lc.getFormat().getFont().setSize(9);
   const heads = h.getRange("A6:J6");
   heads.setValues([["When", "Sample date", "#", "Customer ID", "Product #", "LOT", "Status", "COA file / reason", "Open", "Checked by"]]);
   heads.getFormat().getFont().setBold(true);
