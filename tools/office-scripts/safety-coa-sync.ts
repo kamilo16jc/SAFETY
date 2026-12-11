@@ -504,6 +504,8 @@ function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: 
   if (todas.length) {
     const fin = PRIMERA + todas.length - 1;
     const datos = todas.map((x) => [x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], "", x[9]]);
+    // Customer ID, Product # y LOT como texto: si no, Excel le quita el cero a 01792
+    h.getRange("D" + PRIMERA + ":F" + fin).setNumberFormat("@");
     h.getRange("A" + PRIMERA + ":J" + fin).setValues(datos);
     h.getRange("K" + PRIMERA + ":K" + fin).setValues(todosLinks.map((x) => [x]));
     h.getRange("A" + PRIMERA + ":A" + fin).setNumberFormat("m/d h:mm AM/PM");
