@@ -15,8 +15,8 @@
 // Con "fill", en las filas de ella SAFETY solo llena celdas VACIAS de esas
 // columnas (lo que ella escribio no se toca).
 // COA automatico (11 dic 2026): con "status" escribe el aviso en el mismo
-// archivo: columna "COA" de la fila (la primera vacia despues de la tabla; en
-// cada celda solo si esta vacia o tiene un aviso de SAFETY) y la pestana "COA Status" (lo nuevo arriba; se limpia cada lunes y
+// archivo: columna Z "COA" de la fila (solo si la celda esta vacia o tiene un
+// aviso de SAFETY) y la pestana "COA Status" (lo nuevo arriba; se limpia cada lunes y
 // los "Not made" sin iniciales en Checked by se quedan). Nada mas se toca.
 // Se escribe a mano en el editor de Office Scripts: cada cambio aqui = pegarlo
 // otra vez en el script del OneDrive del usuario.
@@ -401,31 +401,19 @@ const PRIMERA = 7;
 const MAX_LINEAS = 400;
 
 function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: string, last: number, a: Aviso): string {
-  // 1. La columna del aviso en la tabla: la que ya dice "COA" en la fila 2; si
-  //    no hay, la primera columna VACIA ENTERA despues de la tabla (12 dic 2026:
-  //    la Z del archivo real tiene cosas del equipo). colNum cuenta desde 0, letra desde 1.
-  let zl = "";
-  const ini = colNum(col) + 2;
-  const titulos = ws.getRange(letra(ini) + "2:" + letra(ini + 9) + "2").getValues()[0];
-  for (let k = 0; k < titulos.length; k++) {
-    if (limpio(titulos[k]) === "coa") {
-      zl = letra(ini + k);
-      break;
-    }
-  }
-  if (zl === "") {
-    for (let k = 0; k < titulos.length && zl === ""; k++) {
-      const l = letra(ini + k);
-      if (!ws.getRange(l + ":" + l).getUsedRange(true)) {
-        zl = l;
-      }
-    }
-    if (zl === "") {
-      return "no free column after " + col;
-    }
-    const zh = ws.getRange(zl + "2");
+  // 1. La columna del aviso: la que sigue a la ultima de la tabla (Z). Basta con
+  //    que el titulo (fila 2) este vacio o diga "COA": el equipo tiene celdas
+  //    sueltas mas abajo (12 dic 2026) y esas NUNCA se tocan, porque cada fila
+  //    solo se escribe si esta vacia o ya tiene un aviso de SAFETY.
+  //    colNum cuenta desde 0, letra desde 1.
+  const zl = letra(colNum(col) + 2);
+  const zh = ws.getRange(zl + "2");
+  const zt = limpio(zh.getValue() as string);
+  if (zt === "") {
     zh.copyFrom(col + "2", ExcelScript.RangeCopyType.formats, false, false);
     zh.setValue("COA");
+  } else if (zt !== "coa") {
+    return "column " + zl + " is not free";
   }
   let marcadas = 0;
   for (const m of a.marks) {
@@ -514,7 +502,7 @@ function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: 
     }
   }
   h.getRange("I3").setValue(a.now);
-  return "ok " + zl + " " + marcadas + "/" + a.marks.length + " · " + todas.length + " lines";
+  return "ok " + marcadas + "/" + a.marks.length + " · " + todas.length + " lines";
 }
 
 // [A..J] + el link (K, oculto) de cada linea que ya esta en la pestana
