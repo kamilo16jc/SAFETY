@@ -303,8 +303,11 @@ function coaReady(a){
   if(a.result && String(a.result).trim()) return true;
   return !coaNeedsLab(a);
 }
+// Emitido: el certificado viejo (COA-AAAA-n) o el COA hecho en SharePoint
+// (BEAUTIFICATION), a mano con Generate COA o solo desde el Excel (coaauto)
+function coaEmitido(a){ return !!(a && (a.coaNo || (a.coaFile && a.coaFile.name))); }
 function coaState(a){
-  if(a.coaNo) return 'issued';
+  if(coaEmitido(a)) return 'issued';
   return coaReady(a) ? 'ready' : 'waiting';
 }
 
@@ -336,7 +339,7 @@ function setCoaView(v){ coaView = v; renderCoa(); }
 // "This customer needs a COA"). Lo que ya se emitio se sigue viendo.
 var coaSinCOA = 0;           // cuantas se dejaron fuera en la ultima consulta
 function coaLleva(a){
-  if(a && a.coaNo) return true;
+  if(coaEmitido(a)) return true;
   var c = coaCustomerOf(a);
   return (typeof custNeedsCOA === 'function') ? custNeedsCOA(c && c.company ? c : null) : true;
 }
@@ -346,11 +349,11 @@ function coaRows(){
   coaSinCOA = 0;
   if(typeof stockSyncAll === 'function') stockSyncAll();
   return (typeof getAnalyses==='function' ? getAnalyses() : []).filter(function(a){
-    if(typeof stockSinCliente === 'function' && stockSinCliente(a) && !a.coaNo) return false;   // stock: COA › Stock Customers
+    if(typeof stockSinCliente === 'function' && stockSinCliente(a) && !coaEmitido(a)) return false;   // stock: COA › Stock Customers
     // Pendiente aqui es "medido y sin certificar", aunque el dictamen no haya
     // llegado: si solo se salvara lo que ya esta listo, la cola de espera
     // desapareceria de la pantalla en cuanto pasara el dia.
-    var pendiente = !a.coaNo &&
+    var pendiente = !coaEmitido(a) &&
       (typeof analysisComplete!=='function' || analysisComplete(a));
     if(!inScope(a.date, from, to, pendiente)) return false;
     if(!coaLleva(a)){ coaSinCOA++; return false; }
@@ -431,12 +434,13 @@ function coaRowHTML(a, i){
   var pill = st==='issued' ? '<span class="pill ok">Certified</span>'
            : st==='ready'  ? '<span class="pill ok">Ready</span>'
            : '<span class="pill bad">'+(coaMissing(a))+'</span>';
+  var sp = (!a.coaNo && a.coaFile && a.coaFile.name) ? a.coaFile : null;
   var dirty = a.coaNo && coaChangedAfterIssue(a)
     ? ' <span class="pill bad" title="Edited after the COA was issued">changed</span>' : '';
   return '<tr'+(st==='issued'?' class="done"':'')+'>'+
     '<td class="rn">'+i+'</td>'+
     '<td class="mid"><input type="checkbox"'+(coaPicks[a.id]?' checked':'')+
-      (st==='waiting'?' disabled':'')+' onchange="toggleCoaPick('+a.id+',this.checked)"></td>'+
+      (st==='waiting' || (st==='issued' && !a.coaNo)?' disabled':'')+' onchange="toggleCoaPick('+a.id+',this.checked)"></td>'+
     '<td class="code">#'+v(a.seq)+'</td>'+
     '<td class="soft">'+esc(fmtDate(a.date))+'</td>'+
     '<td>'+v(a.customer)+'</td>'+
@@ -445,13 +449,15 @@ function coaRowHTML(a, i){
     '<td class="soft">'+v(a.order)+'</td>'+
     '<td class="soft">'+v(a.po)+'</td>'+
     '<td class="soft">'+v(a.result)+'</td>'+
-    '<td class="code">'+v(a.coaNo)+'</td>'+
+    '<td class="code">'+(a.coaNo ? v(a.coaNo) : (sp ? '<span class="soft" title="'+esc(sp.name)+'">SharePoint</span>' : '—'))+'</td>'+
     '<td class="num">'+(a.coaRev ? 'R'+a.coaRev : '—')+'</td>'+
-    '<td class="soft">'+(a.coaAt ? esc(fmtDate(a.coaAt))+' · '+esc(a.coaBy||'') : '—')+'</td>'+
+    '<td class="soft">'+(a.coaAt ? esc(fmtDate(a.coaAt))+' · '+esc(a.coaBy||'')
+      : sp && sp.at ? esc(fmtDate(sp.at))+' · '+esc(sp.by||'') : '—')+'</td>'+
     '<td>'+pill+dirty+'</td>'+
     '<td>'+(a.coaNo
       ? coaSpBoton(a)+'<button class="ico-btn sm" title="Open the certificate again" '+
         'aria-label="Open certificate" onclick="reprintCoa('+a.id+')"><span data-icon="doc"></span></button>'
+      : sp ? (coaSpBoton(a) || '<span class="soft">—</span>')
       : st==='ready'
         ? '<button class="sheet-btn" title="Issue the certificate for this record" '+
           'onclick="issueOne('+a.id+')">COA</button>'

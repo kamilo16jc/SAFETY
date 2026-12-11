@@ -55,7 +55,7 @@ function stExpected(a){
 }
 // En que va el certificado
 function stCoaEstado(a){
-  if(a.coaNo) return 'issued';
+  if(a.coaNo || (a.coaFile && a.coaFile.name)) return 'issued';
   return (typeof coaReady === 'function' && coaReady(a)) ? 'ready' : 'waiting';
 }
 // El "cuando" con hora, como se lee en la planta
@@ -150,7 +150,7 @@ function stEventos(a){
     poner({at:c.at, icon:'alert', t:'Changed after the COA', warn:true,
       d:[c.field+': '+(c.from || '—')+' → '+(c.to || '—')], by:c.by});
   });
-  if(!a.coaNo){
+  if(stCoaEstado(a) !== 'issued'){
     var listo = stCoaEstado(a) === 'ready';
     falta.push({icon:'pdf', t:'Certificate (COA)',
       d:[listo ? 'Ready to issue' : ((typeof coaMissing === 'function') ? 'Missing: '+coaMissing(a) : 'Not ready yet')]});
@@ -241,8 +241,9 @@ function stLogHTML(a){
     expSub = fmtDate(e.fecha);
     expTono = e.dias < 0 ? 'bad' : e.dias === 0 ? 'warn' : '';
   }
-  var coaVal = coa === 'issued' ? a.coaNo+(a.coaRev ? ' R'+a.coaRev : '') : coa === 'ready' ? 'Ready to issue' : 'Not ready';
-  var coaSub = coa === 'issued' ? stCuando(a.coaAt) : coa === 'ready' ? '' : ((typeof coaMissing === 'function') ? 'Missing: '+coaMissing(a) : '');
+  var sp = (!a.coaNo && a.coaFile && a.coaFile.name) ? a.coaFile : null;   // COA en SharePoint
+  var coaVal = coa === 'issued' ? (sp ? 'In SharePoint' : a.coaNo+(a.coaRev ? ' R'+a.coaRev : '')) : coa === 'ready' ? 'Ready to issue' : 'Not ready';
+  var coaSub = coa === 'issued' ? stCuando(sp ? sp.at : a.coaAt) : coa === 'ready' ? '' : ((typeof coaMissing === 'function') ? 'Missing: '+coaMissing(a) : '');
 
   // Lo que se puede hacer con el certificado: botones de solo icono dentro
   // del dato del COA (lo que hacen sale al pasar el raton). Lo que lo explica
@@ -251,7 +252,11 @@ function stLogHTML(a){
     return '<button type="button" class="rec-ico'+(cls ? ' '+cls : '')+'" onclick="'+fn+'" data-tip="'+tip+'" aria-label="'+tip+'"><span data-icon="'+icono+'"></span></button>';
   };
   var acciones = '', ayudaCoa;
-  if(coa === 'issued'){
+  if(coa === 'issued' && sp){
+    acciones = sp.link ? '<a class="rec-ico pri" href="'+esc(sp.link)+'" target="_blank" rel="noopener" data-tip="Open the COA in SharePoint" '+
+      'aria-label="Open the COA in SharePoint"><span data-icon="grid"></span></a>' : '';
+    ayudaCoa = 'The COA is in SharePoint (BEAUTIFICATION): '+sp.name+'.';
+  } else if(coa === 'issued'){
     acciones = ico('stLogDescargar('+a.id+')', 'download', 'Download COA · customer form', 'pri')+
       ico('reprintCoa('+a.id+')', 'pdf', 'COA · PDF');
     ayudaCoa = 'The COA is ready. Download the customer’s form or the PDF.';

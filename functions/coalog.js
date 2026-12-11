@@ -247,6 +247,9 @@ module.exports = (deps) => {
     return dbE().runTransaction(async (tx) => {
       const d = await tx.get(lockRef());
       if (d.exists && (d.get("until") || 0) > now) return false;
+      // el COA automatico (coaauto.js) escribe en la misma hoja: no al mismo tiempo
+      const au = await tx.get(dbE().collection("safetyOpLocks").doc("coaAuto"));
+      if (au.exists && (au.get("until") || 0) > now) return false;
       tx.set(lockRef(), { until: now + LEASE_MS, by: "coaLog" });
       return true;
     });
@@ -392,6 +395,8 @@ module.exports = (deps) => {
       return clientes.find((c) => (c.uid || c.customerId) === ids[0]) ||
              clientes.find((c) => c.customerId === ids[0]) || null;
     };
+    // Si el COA automatico (coaauto.js) ya hizo el COA de esa fila, la muestra nace con el
+    const autos = crear.length ? await getAll(crear.map((f) => dbE().collection("safetyCoaAuto").doc(f.key))) : [];
     const altas = crear.map((f, i) => {
       const dia = new Date(Date.UTC(1899, 11, 30) + f.d * 86400000).toISOString().slice(0, 10);
       const pn = deExcel("D", f.D);
@@ -409,6 +414,8 @@ module.exports = (deps) => {
       const base = {};
       SYNC.forEach((col) => { const v = deExcel(col, f[col]); a[CAMPO[col]] = v; if (v) base[col] = v; });
       if (ymHas(a.yeast) && ymHas(a.mold)) a.ymAt = cuando;
+      const au = autos[i] && autos[i].exists ? autos[i].data() : null;
+      if (au && au.kind === "ok" && au.name) a.coaFile = { name: au.name, link: au.link || "", at: cuando, by: "COA auto (Excel)" };
       res.created++;
       nota(f, "new");
       return { f, a, base };
@@ -568,7 +575,11 @@ module.exports = (deps) => {
     return { at: x.at || 0, ok: x.ok !== false, error: x.ok === false ? String(x.error || "") : "", by: x.by || "" };
   }
 
-  return { runOnce, vuelta, filaDe, unaPorRegistro, estado };
+  // llamar: para el COA automatico (coaauto.js), que lee y escribe la hoja por el mismo flujo
+  return { runOnce, vuelta, filaDe, unaPorRegistro, estado, llamar };
 };
 module.exports.serie = serie;
 module.exports.CHECK = CHECK;
+// Lo que usa coaauto.js para leer las filas igual que la vuelta
+module.exports.util = { TZ, SINCE, LAST, CHECK, SOFT, READ_DAYS, QUIEN, serie, serieX, numero, deExcel, diaDe,
+  hoy, masDias, ahoraLocal, rastro, unaPorRegistro, codigo, eq, sha, t };

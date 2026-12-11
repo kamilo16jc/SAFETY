@@ -14,6 +14,10 @@
 // abajo hacia arriba) para que SAFETY copie lo que escribieron en la hoja.
 // Con "fill", en las filas de ella SAFETY solo llena celdas VACIAS de esas
 // columnas (lo que ella escribio no se toca).
+// COA automatico (11 dic 2026): con "status" escribe el aviso en el mismo
+// archivo: columna Z "COA" de la fila (solo si esta vacia o tiene un aviso de
+// SAFETY) y la pestana "COA Status" (lo nuevo arriba; se limpia cada lunes y
+// los "Not made" sin iniciales en Checked by se quedan). Nada mas se toca.
 // Se escribe a mano en el editor de Office Scripts: cada cambio aqui = pegarlo
 // otra vez en el script del OneDrive del usuario.
 interface Fila {
@@ -30,6 +34,31 @@ interface Leer {
   from: number;
   max: number;
 }
+interface Marca {
+  row: number;
+  date: number;
+  seq: number;
+  kind: string;
+  text: string;
+  link: string;
+}
+interface Linea {
+  when: number;
+  date: number;
+  seq: number;
+  cust: string;
+  prod: string;
+  lot: string;
+  kind: string;
+  text: string;
+  link: string;
+}
+interface Aviso {
+  marks: Marca[];
+  lines: Linea[];
+  weekStart: number;
+  now: number;
+}
 interface Pedido {
   sheet: string;
   last: string;
@@ -39,6 +68,7 @@ interface Pedido {
   rows: Fila[];
   fill?: string[];
   read?: Leer;
+  status?: Aviso;
 }
 interface Hecho {
   key: string;
@@ -210,7 +240,11 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
   if (p.read) {
     leidas = leer(ws, p.last, last, p.read.from, p.read.max);
   }
-  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out, read: leidas });
+  let aviso = "";
+  if (p.status) {
+    aviso = avisar(workbook, ws, p.last, last, p.status);
+  }
+  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out, read: leidas, status: aviso });
 }
 
 // Las filas desde el dia "from", de abajo hacia arriba, en bloques de 300.
@@ -356,4 +390,225 @@ function igual(a: string | number | boolean, b: string | number): boolean {
   const nx = Number(x);
   const ny = Number(y);
   return !isNaN(nx) && !isNaN(ny) && Math.abs(nx - ny) < 0.000001;
+}
+
+// ---------------- COA automatico: el aviso ----------------
+const ST_TXT: { [k: string]: string } = { ok: "✓ Ready", no: "✕ Not made", exists: "⚠ Already there" };
+const ST_FILL: { [k: string]: string } = { ok: "#E2EFDA", no: "#FCE4E4", exists: "#FFF2CC" };
+const ST_FONT: { [k: string]: string } = { ok: "#375623", no: "#C00000", exists: "#7F6000" };
+const HOJA = "COA Status";
+const PRIMERA = 7;
+const MAX_LINEAS = 400;
+
+function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: string, last: number, a: Aviso): string {
+  // la columna que sigue a la ultima de la tabla (colNum cuenta desde 0, letra desde 1)
+  const zl = letra(colNum(col) + 2);
+  // 1. Columna Z de la tabla: el titulo una vez (con el formato del de al lado)
+  const zh = ws.getRange(zl + "2");
+  if (vacio(zh.getValue() as string)) {
+    // la primera vez: la columna tiene que estar vacia entera
+    if (ws.getRange(zl + ":" + zl).getUsedRange(true)) {
+      return "column " + zl + " is not free";
+    }
+    zh.copyFrom(col + "2", ExcelScript.RangeCopyType.formats, false, false);
+    zh.setValue("COA");
+  } else if (limpio(zh.getValue() as string) !== "coa") {
+    return "column " + zl + " is not free";
+  }
+  let marcadas = 0;
+  for (const m of a.marks) {
+    if (m.row < 3 || m.row > last || !ST_TXT[m.kind]) {
+      continue;
+    }
+    const k = ws.getRange("A" + m.row + ":B" + m.row).getValues()[0];
+    if (serie(k[0]) !== m.date || numero(k[1]) !== m.seq) {
+      continue;
+    }
+    const c = ws.getRange(zl + m.row);
+    const actual = String(c.getValue()).trim();
+    if (actual !== "" && actual !== ST_TXT.ok && actual !== ST_TXT.no && actual !== ST_TXT.exists) {
+      continue;
+    }
+    if (String(c.getFormula()).charAt(0) === "=" && String(c.getFormula()).indexOf("HYPERLINK") < 0) {
+      continue;
+    }
+    if (m.link && m.link.length < 250) {
+      c.setFormula("=HYPERLINK(\"" + m.link.replace(/"/g, "") + "\",\"" + ST_TXT[m.kind] + "\")");
+    } else {
+      c.setValue(ST_TXT[m.kind]);
+    }
+    c.getFormat().getFill().setColor(ST_FILL[m.kind]);
+    c.getFormat().getFont().setColor(ST_FONT[m.kind]);
+    c.getFormat().getFont().setBold(true);
+    marcadas++;
+  }
+  // 2. La pestana COA Status
+  let h = workbook.getWorksheet(HOJA);
+  if (!h) {
+    h = workbook.addWorksheet(HOJA);
+    armarHoja(h);
+  }
+  // Semana nueva: se queda solo lo que no se ha resuelto (✕ sin iniciales)
+  const marca = h.getRange("K1");
+  const semana = Number(marca.getValue());
+  let viejas = leerLineas(h);
+  if (!(semana >= a.weekStart)) {
+    viejas = viejas.filter((x) => String(x[6]) === ST_TXT.no && vacio(x[9] as string));
+    marca.setValue(a.weekStart);
+  }
+  const nuevas: (string | number | boolean)[][] = [];
+  const links: string[] = [];
+  for (let i = a.lines.length - 1; i >= 0; i--) {
+    const l = a.lines[i];
+    if (!ST_TXT[l.kind]) {
+      continue;
+    }
+    nuevas.push([l.when, l.date, l.seq, l.cust, l.prod, l.lot, ST_TXT[l.kind], l.text, "", ""]);
+    links.push(l.link);
+  }
+  const todas = nuevas.concat(viejas).slice(0, MAX_LINEAS);
+  const todosLinks = links.concat(viejas.map((x) => String(x[10] || ""))).slice(0, MAX_LINEAS);
+  // Lo de antes se borra (solo esta pestana, solo A:K desde la fila 7) y se escribe de nuevo
+  const usado = h.getRange("A" + PRIMERA + ":K" + (PRIMERA + MAX_LINEAS + 50));
+  usado.clear(ExcelScript.ClearApplyTo.contents);
+  usado.getFormat().getFill().clear();
+  usado.getFormat().getFont().setColor("#000000");
+  usado.getFormat().getFont().setBold(false);
+  if (todas.length) {
+    const fin = PRIMERA + todas.length - 1;
+    const datos = todas.map((x) => [x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], "", x[9]]);
+    h.getRange("A" + PRIMERA + ":J" + fin).setValues(datos);
+    h.getRange("K" + PRIMERA + ":K" + fin).setValues(todosLinks.map((x) => [x]));
+    h.getRange("A" + PRIMERA + ":A" + fin).setNumberFormat("m/d h:mm AM/PM");
+    h.getRange("B" + PRIMERA + ":B" + fin).setNumberFormat("m/d/yyyy");
+    for (let i = 0; i < todas.length; i++) {
+      const r = PRIMERA + i;
+      const st = String(todas[i][6]);
+      const kind = st === ST_TXT.ok ? "ok" : st === ST_TXT.no ? "no" : "exists";
+      const g = h.getRange("G" + r);
+      g.getFormat().getFill().setColor(ST_FILL[kind]);
+      g.getFormat().getFont().setColor(ST_FONT[kind]);
+      g.getFormat().getFont().setBold(true);
+      const lk = todosLinks[i];
+      const o = h.getRange("I" + r);
+      if (lk && lk.length < 250) {
+        o.setFormula("=HYPERLINK(\"" + lk.replace(/"/g, "") + "\",\"Open\")");
+        o.getFormat().getFont().setColor("#0563C1");
+      } else {
+        o.setValue("—");
+        o.getFormat().getFont().setColor("#A6A6A6");
+      }
+      h.getRange("J" + r).getFormat().getFill().setColor("#DDEBF7");
+    }
+  }
+  h.getRange("I3").setValue(a.now);
+  return "ok " + marcadas + "/" + a.marks.length + " · " + todas.length + " lines";
+}
+
+// [A..J] + el link (K, oculto) de cada linea que ya esta en la pestana
+function leerLineas(h: ExcelScript.Worksheet): (string | number | boolean)[][] {
+  const v = h.getRange("A" + PRIMERA + ":K" + (PRIMERA + MAX_LINEAS - 1)).getValues();
+  const out: (string | number | boolean)[][] = [];
+  for (const x of v) {
+    if (vacio(x[6] as string)) {
+      continue;
+    }
+    out.push(x);
+  }
+  return out;
+}
+
+function armarHoja(h: ExcelScript.Worksheet) {
+  h.getRange("A:M").getFormat().getFont().setName("Arial");
+  h.getRange("A:M").getFormat().getFont().setSize(10);
+  h.setTabColor("#2F6B5A");
+  const t = h.getRange("A1");
+  t.setValue("COA Status");
+  t.getFormat().getFont().setSize(16);
+  t.getFormat().getFont().setBold(true);
+  const sub = h.getRange("A2");
+  sub.setValue("SAFETY writes here every time the COA Excel changes. Newest on top. It starts clean every Monday " +
+    "(lines \"Not made\" with no initials stay). Columns A–I are SAFETY's; type your initials in \"Checked by\".");
+  sub.getFormat().getFont().setSize(9);
+  sub.getFormat().getFont().setItalic(true);
+  sub.getFormat().getFont().setColor("#595959");
+  const fin = PRIMERA + MAX_LINEAS;
+  const A = "$A$" + PRIMERA + ":$A$" + fin;
+  const G = "$G$" + PRIMERA + ":$G$" + fin;
+  const J = "$J$" + PRIMERA + ":$J$" + fin;
+  h.getRange("A3:I4").setValues([
+    ["This week", "=COUNTIFS(" + A + ",\">=\"&(TODAY()-WEEKDAY(TODAY(),3))," + G + ",\"✓ Ready\")", "ready",
+      "=COUNTIFS(" + A + ",\">=\"&(TODAY()-WEEKDAY(TODAY(),3))," + G + ",\"✕ Not made\")", "not made",
+      "=COUNTIFS(" + G + ",\"✕ Not made\"," + J + ",\"\")", "not made, nobody checked yet", "Last check:", ""],
+    ["Today", "=COUNTIFS(" + A + ",\">=\"&TODAY()," + G + ",\"✓ Ready\")", "ready",
+      "=COUNTIFS(" + A + ",\">=\"&TODAY()," + G + ",\"✕ Not made\")", "not made", "", "", "", ""],
+  ]);
+  h.getRange("A3:A4").getFormat().getFont().setBold(true);
+  const pinta = (c: string, fill: string, font: string) => {
+    const x = h.getRange(c);
+    x.getFormat().getFill().setColor(fill);
+    x.getFormat().getFont().setColor(font);
+    x.getFormat().getFont().setBold(true);
+    x.getFormat().getFont().setSize(12);
+    x.getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  };
+  pinta("B3:B4", "#E2EFDA", "#375623");
+  pinta("D3:D4", "#FCE4E4", "#C00000");
+  pinta("F3", "#FFF2CC", "#7F6000");
+  h.getRange("C3:C4").getFormat().getFont().setColor("#404040");
+  h.getRange("E3:E4").getFormat().getFont().setColor("#404040");
+  h.getRange("G3").getFormat().getFont().setColor("#404040");
+  h.getRange("H3").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.right);
+  h.getRange("I3").setNumberFormat("m/d/yyyy h:mm AM/PM");
+  const heads = h.getRange("A6:J6");
+  heads.setValues([["When", "Sample date", "#", "Customer ID", "Product #", "LOT", "Status", "COA file / reason", "Open", "Checked by"]]);
+  heads.getFormat().getFont().setBold(true);
+  heads.getFormat().getFill().setColor("#EDEDED");
+  heads.getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  heads.getFormat().setWrapText(true);
+  h.getRange("J6").getFormat().getFill().setColor("#DDEBF7");
+  h.getRange("C:C").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  h.getRange("E:G").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  h.getRange("I:J").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  h.getRange("H:H").getFormat().setWrapText(true);
+  const anchos = [110, 80, 34, 80, 66, 52, 100, 330, 46, 72];
+  for (let i = 0; i < anchos.length; i++) {
+    h.getRange(letra(i + 1) + ":" + letra(i + 1)).getFormat().setColumnWidth(anchos[i]);
+  }
+  // K = el link de cada linea (para rehacer la lista); la marca de la semana en K1
+  h.getRange("K:K").setColumnHidden(true);
+  // Una linea "Not made" que nadie ha revisado: toda en rojo
+  const cf = h.getRange("A" + PRIMERA + ":H" + fin).addConditionalFormat(ExcelScript.ConditionalFormatType.custom);
+  cf.getCustom().getRule().setFormula("=AND($G" + PRIMERA + "=\"✕ Not made\",$J" + PRIMERA + "=\"\")");
+  cf.getCustom().getFormat().getFont().setColor("#C00000");
+  // Leyenda
+  h.getRange("L6").setValue("What each status means");
+  h.getRange("L6").getFormat().getFont().setBold(true);
+  h.getRange("L7:M11").setValues([
+    ["✓ Ready", "The COA is in BEAUTIFICATION, filled. The Quality Manager checks it and signs."],
+    ["✕ Not made", "SAFETY could not make it. The reason says what to fix; after the fix SAFETY tries again by itself."],
+    ["⚠ Already there", "A COA with that name already exists. SAFETY never writes over a file."],
+    ["Only rows with Customer + Order # + Yeast + Mold are sent. STOCK rows are never sent.", ""],
+    ["\"Checked by\" is yours: SAFETY never writes in it.", ""],
+  ]);
+  pinta("L7", "#E2EFDA", "#375623");
+  pinta("L8", "#FCE4E4", "#C00000");
+  pinta("L9", "#FFF2CC", "#7F6000");
+  h.getRange("L7:L9").getFormat().getFont().setSize(10);
+  h.getRange("M7:M9").getFormat().setWrapText(true);
+  h.getRange("L10:L11").getFormat().getFont().setItalic(true);
+  h.getRange("L10:L11").getFormat().getFont().setSize(9);
+  h.getRange("L:L").getFormat().setColumnWidth(100);
+  h.getRange("M:M").getFormat().setColumnWidth(300);
+  h.getFreezePanes().freezeRows(6);
+}
+
+function letra(n: number): string {
+  let s = "";
+  while (n > 0) {
+    const m = (n - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
 }

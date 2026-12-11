@@ -538,6 +538,8 @@ exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB"
       const corto = { sent: r.sent || 0, added: r.added || 0, updated: r.updated || 0, conflict: r.conflict || 0,
         rev: { created: rev.created || 0, updated: rev.updated || 0, conflict: rev.conflict || 0 } };
       console.log("[coaSync]", who.op, JSON.stringify(corto));
+      // y el COA automatico mira la hoja otra vez, reintentando los "Not made"
+      await COA_AUTO.avisar(true).catch((e) => console.warn("[coaSync] auto", e && e.message));
       res.status(200).json({ ok: true, res: corto, state: await COA_LOG.estado() });
       return;
     }
@@ -573,10 +575,47 @@ const COA_LOG = require("./coalog")({
 });
 exports.safetyCoaLogRun = onSchedule({
   schedule: "0 1,13 * * *", timeZone: PLANTA_TZ, region: REGION, secrets: [CAPUTO_SA],
-  memory: "512MiB", timeoutSeconds: 300, maxInstances: 1,
+  memory: "512MiB", timeoutSeconds: 540, maxInstances: 1,
 }, async () => {
   // la de la 1 am repasa 60 dias y los conflictos; la de la 1 pm, lo normal
   const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: PLANTA_TZ, hour: "numeric", hourCycle: "h23" }).format(new Date()));
   const r = await COA_LOG.runOnce({ wide: h < 12 });
   if (r) console.log("[coaLog]", JSON.stringify(r));
+  // el COA automatico tambien; la de la 1 am reintenta los "Not made"
+  try {
+    const a = await COA_AUTO.run({ retry: h < 12 });
+    console.log("[coaAuto]", JSON.stringify(a));
+  } catch (e) { console.error("[coaAuto]", String(e && e.message || e).slice(0, 300)); }
+});
+
+// ===== COA AUTOMATICO DESDE EL EXCEL (functions/coaauto.js, 11 dic 2026) =====
+// El flujo "SAFETY - COA watch" (SharePoint: cambio el archivo COA Sample
+// Analysis) llama a safetyCoaPing; el ping solo deja "pendiente" (no trae
+// datos ni hace nada mas, por eso no lleva clave). safetyCoaAutoRun mira cada
+// 2 minutos: si hay pendiente, lee la hoja, hace los COA de las filas listas
+// (Customer + Order # + Yeast + Mold) y escribe el aviso en la columna Z y en
+// la pestana "COA Status". Solo lee caputo-cheese cuando hay algo que hacer.
+// Despliegue: firebase deploy --only functions:safety:safetyCoaPing,functions:safety:safetyCoaAutoRun --project envirotrack-5173f
+const COA_AUTO = require("./coaauto")({ dbE: fsEnviro, dbC: fsCaputo, coaLog: COA_LOG, coaMake: COA_MAKE });
+const RITMO_PING = { desde: 0, n: 0 };
+exports.safetyCoaPing = onRequest({ region: REGION, memory: "256MiB", timeoutSeconds: 30, maxInstances: 1 }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+  // tope: el flujo avisa como mucho unas veces por minuto
+  const ahora = Date.now();
+  if (ahora - RITMO_PING.desde > 60000) { RITMO_PING.desde = ahora; RITMO_PING.n = 0; }
+  if (++RITMO_PING.n > 6) { res.status(429).json({ ok: false }); return; }
+  try {
+    await COA_AUTO.avisar(false);
+    res.status(200).json({ ok: true });
+  } catch (e) {
+    console.error("[coaPing]", e && e.message);
+    res.status(500).json({ ok: false });
+  }
+});
+exports.safetyCoaAutoRun = onSchedule({
+  schedule: "every 2 minutes", region: REGION, secrets: [CAPUTO_SA],
+  memory: "512MiB", timeoutSeconds: 540, maxInstances: 1,
+}, async () => {
+  const r = await COA_AUTO.siPendiente();
+  if (r) console.log("[coaAuto]", JSON.stringify(r));
 });
