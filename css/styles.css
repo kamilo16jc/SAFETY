@@ -3526,3 +3526,6 @@ body.ui-fluent .nfield input.ninput[readonly]:focus{border-color:var(--border);b
 .coa-sp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px}
 .coa-sp-row b{font-weight:600;word-break:break-word}
 .rec-hint.bad{color:var(--fail)}
+#an-sync-last.bad{color:var(--fail)}
+#an-sync[aria-busy="true"] [data-icon]{animation:anGira 1s linear infinite}
+@keyframes anGira{to{transform:rotate(360deg)}}

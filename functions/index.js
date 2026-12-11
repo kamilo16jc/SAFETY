@@ -522,6 +522,25 @@ exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB"
     if (op === "submit") { res.status(200).json(Object.assign({ ok: true }, await LAB.submit(who, b))); return; }
     if (op === "schedule") { res.status(200).json(Object.assign({ ok: true }, await LAB.schedule(who, b))); return; }
     if (op === "coaMake") { res.status(200).json(await COA_MAKE.make(who, b)); return; }
+    // Boton Sync Excel (Sample Analysis): la misma vuelta del reloj, cuando la piden
+    if (op === "coaSyncState") { res.status(200).json({ ok: true, state: await COA_LOG.estado() }); return; }
+    if (op === "coaSync") {
+      let r;
+      try { r = await COA_LOG.runOnce({ force: true, by: who.name || who.op }); }
+      catch (e) {
+        console.error("[coaSync]", who.op, String(e && e.message || e).slice(0, 200));
+        res.status(200).json({ ok: false, error: "the Excel sync failed: " + String(e && e.message || e).slice(0, 160), state: await COA_LOG.estado().catch(() => null) });
+        return;
+      }
+      if (!r) { res.status(200).json({ ok: false, error: "the Excel sync is not configured" }); return; }
+      if (r.busy) { res.status(200).json({ ok: false, busy: true, error: "a sync is already running" }); return; }
+      const rev = r.rev || {};
+      const corto = { sent: r.sent || 0, added: r.added || 0, updated: r.updated || 0, conflict: r.conflict || 0,
+        rev: { created: rev.created || 0, updated: rev.updated || 0, conflict: rev.conflict || 0 } };
+      console.log("[coaSync]", who.op, JSON.stringify(corto));
+      res.status(200).json({ ok: true, res: corto, state: await COA_LOG.estado() });
+      return;
+    }
     res.status(400).json({ ok: false, error: "unknown op" });
   } catch (e) {
     if (e instanceof LAB.Rechazo || e instanceof COA_MAKE.Rechazo) { res.status(e.status).json({ ok: false, error: e.message }); return; }
@@ -539,8 +558,10 @@ exports.safetyLabQueueRun = onSchedule({
 });
 
 // ===== SAFETY → EXCEL "COA Sample Analysis" DEL EQUIPO (functions/coalog.js) =====
-// Cada 15 minutos (11 dic 2026: cada 5 gastaba el limite diario de lecturas
-// de caputo-cheese): las muestras de Sample Analysis que cambiaron van a la hoja
+// Dos vueltas fijas al dia, 1:00 am y 1:00 pm hora de Chicago, y las demas
+// con el boton Sync Excel de Sample Analysis (op 'coaSync' de safetyLabForm).
+// 11 dic 2026: cada 5 minutos gastaba el limite diario de lecturas de
+// caputo-cheese (plan gratis, 50.000). Las muestras que cambiaron van a la hoja
 // COA<año> por el mismo flujo de las formas (op 'coaSync' → Office Script
 // "SAFETY COA sync"). Una vez por hora repasa 60 dias y los conflictos.
 // Y de vuelta (10 dic 2026): la misma vuelta lee la hoja y copia a Sample
@@ -551,9 +572,11 @@ const COA_LOG = require("./coalog")({
   flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
 });
 exports.safetyCoaLogRun = onSchedule({
-  schedule: "*/15 * * * *", region: REGION, secrets: [CAPUTO_SA],   // en :00 cae la vuelta de 60 dias
+  schedule: "0 1,13 * * *", timeZone: PLANTA_TZ, region: REGION, secrets: [CAPUTO_SA],
   memory: "512MiB", timeoutSeconds: 300, maxInstances: 1,
 }, async () => {
-  const r = await COA_LOG.runOnce({ wide: new Date().getUTCMinutes() < 5 });
+  // la de la 1 am repasa 60 dias y los conflictos; la de la 1 pm, lo normal
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: PLANTA_TZ, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const r = await COA_LOG.runOnce({ wide: h < 12 });
   if (r) console.log("[coaLog]", JSON.stringify(r));
 });

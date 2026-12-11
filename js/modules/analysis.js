@@ -26,6 +26,52 @@ function initAnalysis(){
   // una orden subida en COA Orders despues de testear: sus muestras la toman
   if(typeof orLlenarPendientes === 'function') orLlenarPendientes();
   renderAnalysisRows();
+  anSyncEstado();
+}
+
+// ---- Sync con el Excel "COA Sample Analysis" del equipo (11 dic 2026) ----
+// El servidor ya no lo hace cada 5 minutos (gastaba el limite diario de
+// lecturas de la base): dos vueltas fijas, 1 am y 1 pm hora de Chicago, y
+// este boton para las demas. Lo que llega del Excel entra solo a la hoja.
+var anSyncCorriendo = false;
+function anSyncHora(ms){
+  try { return new Date(ms).toLocaleString('en-US', {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}); }
+  catch(e){ return ''; }
+}
+function anSyncPintar(st){
+  var el = document.getElementById('an-sync-last'); if(!el) return;
+  if(!st || !st.at){ el.textContent = 'COA Excel'; el.title = ''; el.classList.remove('bad'); return; }
+  el.textContent = (st.ok ? 'Synced ' : 'Sync failed ') + anSyncHora(st.at);
+  el.title = st.ok ? (st.by && st.by !== 'auto' ? 'By ' + st.by : 'Automatic sync') : (st.error || '');
+  el.classList.toggle('bad', !st.ok);
+}
+function anSyncEstado(){
+  if(typeof lsCall !== 'function') return;
+  lsCall({op:'coaSyncState'}).then(function(r){ if(r.j && r.j.ok) anSyncPintar(r.j.state); });
+}
+function anSyncExcel(){
+  if(anSyncCorriendo || typeof lsCall !== 'function') return;
+  var b = document.getElementById('an-sync');
+  anSyncCorriendo = true;
+  if(b){ b.disabled = true; b.setAttribute('aria-busy', 'true'); }
+  toast('Syncing with the COA Excel… up to a minute');
+  lsCall({op:'coaSync'}).then(function(r){
+    var j = r.j || {};
+    if(j.busy){ toast('A sync is already running. Try again in a minute.'); return; }
+    if(!j.ok){
+      toast('Sync failed: ' + (j.error || ('server error (' + r.status + ')')));
+      if(j.state) anSyncPintar(j.state);
+      return;
+    }
+    var s = j.res || {}, v = s.rev || {};
+    var ida = (s.added || 0) + (s.updated || 0), vuelta = (v.created || 0) + (v.updated || 0);
+    var conf = (s.conflict || 0) + (v.conflict || 0);
+    toast('COA Excel synced · ' + ida + ' sent · ' + vuelta + ' received' + (conf ? ' · ' + conf + ' to check' : ''));
+    anSyncPintar(j.state);
+  }).catch(function(){}).then(function(){
+    anSyncCorriendo = false;
+    if(b){ b.disabled = false; b.removeAttribute('aria-busy'); }
+  });
 }
 
 // Número de la muestra: CADA DIA EMPIEZA EN 1 (pedido del usuario, 11 nov

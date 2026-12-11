@@ -549,10 +549,10 @@ module.exports = (deps) => {
       }
       // 2) de vuelta: lo que escribieron en la hoja viene a SAFETY
       res.rev = await vuelta(today, opts, now);
-      await stateRef().set({ at: now, ok: true, error: "", res }, { merge: true });
+      await stateRef().set({ at: now, ok: true, error: "", res, by: opts.by || "auto" }, { merge: true });
       return res;
     } catch (e) {
-      await stateRef().set({ at: now, ok: false, error: String(e && e.message || e).slice(0, 300) }, { merge: true })
+      await stateRef().set({ at: now, ok: false, error: String(e && e.message || e).slice(0, 300), by: opts.by || "auto" }, { merge: true })
         .catch(() => {});
       throw e;
     } finally {
@@ -560,7 +560,15 @@ module.exports = (deps) => {
     }
   }
 
-  return { runOnce, vuelta, filaDe, unaPorRegistro };
+  // La ultima vuelta (para el boton Sync Excel de Sample Analysis): sin detalle
+  async function estado() {
+    const d = await stateRef().get();
+    if (!d.exists) return null;
+    const x = d.data();
+    return { at: x.at || 0, ok: x.ok !== false, error: x.ok === false ? String(x.error || "") : "", by: x.by || "" };
+  }
+
+  return { runOnce, vuelta, filaDe, unaPorRegistro, estado };
 };
 module.exports.serie = serie;
 module.exports.CHECK = CHECK;
