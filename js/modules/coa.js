@@ -289,8 +289,9 @@ function nextCoaNo(year){
 function coaNeedsLab(a){
   var p = (typeof findProduct==='function') ? findProduct(a.product) : null;
   if(!p) return false;
-  // Lo decide el cliente: si va al laboratorio y tiene tests, se espera dictamen
-  return (typeof hasLabTests==='function') ? hasLabTests(p) : false;
+  // Lo decide el cliente DE ESA MUESTRA (un numero puede ser de varios clientes
+  // y solo alguno ir al laboratorio): si va y tiene tests, se espera dictamen
+  return (typeof hasLabTests==='function') ? hasLabTests(p, coaCustomerOf(a)) : false;
 }
 
 // Un registro se puede certificar cuando tiene las tres medidas y, SOLO si el

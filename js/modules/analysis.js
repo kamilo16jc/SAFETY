@@ -358,10 +358,10 @@ function anRowHTML(a, i){
       ? ' <span class="tag" title="Copied from the COA Sample Analysis Excel">Excel</span>' : '')+'</td>'+
     '<td class="code">'+esc(a.product||'—')+'</td>'+
     '<td class="wide">'+esc(a.cheese||'—')+'</td>'+
-    '<td class="soft">'+(a.customer ? esc(a.customer)
+    '<td class="soft">'+(anClienteCeldaHTML(a) || (a.customer ? esc(a.customer)
       : (typeof stockHijos === 'function' && stockHijos(a).length)
         ? '<span class="tag">Stock</span> '+esc(stockHijos(a).map(function(k){ return k.customer; }).join(', '))
-        : '—')+'</td>'+
+        : '—'))+'</td>'+
     '<td class="code">'+anLotInputHTML(a)+'</td>'+
     '<td>'+txt('order', a.order, 'Order')+'</td>'+
     '<td>'+txt('po', a.po, 'PO')+'</td>'+
@@ -451,6 +451,7 @@ function anGuardarBorrador(){
     if(window._anRunId) o.runId = window._anRunId;
     if(window._anRunAuto) o.runAuto = true;
     if(window._anOrderId != null) o.orderId = window._anOrderId;
+    var cu = document.getElementById('an-customer'); if(cu && cu.value) o.cliente = cu.value;
   }
   nxBorradorPoner('analysis', o);
   var x = document.getElementById('an-clear'); if(x) x.hidden = !hay;
@@ -473,6 +474,7 @@ function anRestaurarBorrador(){
   var sq = document.getElementById('an-seq');
   if(sq && o.seq){ sq.value = o.seq; sq.dataset.manual = '1'; } else anSuggestSeq();
   if(o.v['an-product']) onAnalysisProduct();     // Cheese, Customer y el LOT de la muestra
+  if(o.cliente) anElegirCliente(o.cliente);
   anMarkNewRow();
   var x = document.getElementById('an-clear'); if(x) x.hidden = false;
   toast('Your unsaved row is back · press Add to save it');
@@ -690,6 +692,7 @@ function anAplicarOrden(o){
     e.title = x[2]+' of COA order '+o.order+(o.customer ? ' ('+o.customer+')' : '')+'. You can change it.';
   });
   window._anOrderId = o.id;
+  anElegirCliente(o.customerKey);     // la orden dice de que cliente es
 }
 // Escribio (o escogio de la lista) un Order: si es una orden de COA Orders, trae su PO
 function anOrdenTecleada(){
@@ -698,6 +701,7 @@ function anOrdenTecleada(){
   var num = normNumber((document.getElementById('an-product')||{}).value || '');
   var o = e.value.trim() ? orderByNumber(e.value, num) : null;
   window._anOrderId = o ? o.id : null;
+  if(o) anElegirCliente(o.customerKey);
   var p = document.getElementById('an-po');
   if(o && o.po && p && anLibre(p)){
     p.value = o.po; p.dataset.auto = o.po; p.classList.add('from-run');
@@ -728,6 +732,95 @@ function anVincularOrden(a){
   }
 }
 
+// ===== CLIENTE DE LA MUESTRA =====
+// Un numero que se vende a varios clientes: QA escoge para cual es la muestra
+// (pedido del usuario, 10 dic 2026). Antes se tomaba siempre el primero. Con
+// un solo cliente se ve como siempre, en texto.
+function anClientesDe(p){
+  return (p && typeof productCustomers === 'function') ? productCustomers(p) : [];
+}
+function anOpcionesCliente(cs, sel){
+  var rep = {};
+  cs.forEach(function(c){ rep[c.company] = (rep[c.company] || 0) + 1; });
+  return cs.map(function(c){
+    var k = custKey(c);
+    return '<option value="'+esc(k)+'"'+(k === sel ? ' selected' : '')+'>'+
+      esc(c.company + (rep[c.company] > 1 ? ' ('+c.customerId+')' : ''))+'</option>';
+  }).join('');
+}
+// Fila nueva: texto con uno, lista con varios (sin escoger hasta que QA diga)
+function anPintarCliente(p){
+  var el = document.getElementById('an-customer-cell');
+  var cs = anClientesDe(p);
+  if(cs.length < 2){
+    var c = (p && typeof productCustomer==='function') ? productCustomer(p) : null;
+    if(el) el.textContent = c ? c.company : '—';
+    return c;
+  }
+  var antes = document.getElementById('an-customer');
+  var quiero = antes ? antes.value : '';
+  if(!cs.some(function(c){ return custKey(c) === quiero; })) quiero = '';
+  if(el) el.innerHTML = '<select class="cell" id="an-customer" aria-label="Customer" '+
+      'title="Product '+esc(p.number)+' goes to '+cs.length+' customers: choose the one of this sample" '+
+      'onchange="anClienteEscogido()">'+
+    '<option value="">Choose customer</option>'+anOpcionesCliente(cs, quiero)+'</select>';
+  return quiero ? customerById(quiero) : null;
+}
+// Deja escogido un cliente (el de la orden de COA Orders o el del borrador)
+function anElegirCliente(key){
+  var s = document.getElementById('an-customer');
+  if(!s || !key) return;
+  if([].some.call(s.options, function(o){ return o.value === key; })){
+    s.value = key; s.classList.remove('an-falta');
+  }
+}
+// El cliente con el que se guarda la fila nueva
+function anClienteFila(p){
+  var s = document.getElementById('an-customer');
+  if(s) return s.value ? customerById(s.value) : null;
+  return (p && typeof productCustomer==='function') ? productCustomer(p) : null;
+}
+function anClienteEscogido(){
+  var s = document.getElementById('an-customer');
+  if(s) s.classList.remove('an-falta');
+  // sin orden de COA Orders para el producto: la de ese cliente ese dia
+  var dl = document.getElementById('an-order-list');
+  if(!(dl && dl.children.length)) anPonerOrdenDelDia(anClienteFila(null));
+  setTimeout(anGuardarBorrador, 0);
+}
+// Muestra guardada de un producto con varios clientes: se puede cambiar
+// mientras no tenga COA emitido ni clientes de stock
+function anClienteCeldaHTML(a){
+  var p = (typeof findProduct === 'function') ? findProduct(a.product) : null;
+  var cs = anClientesDe(p);
+  var hijos = (typeof stockHijos === 'function') ? stockHijos(a) : [];
+  if(cs.length < 2 || a.coaNo || a.stockOf != null || hijos.length) return null;
+  var sel = a.customerKey || '';
+  if(!sel && a.customer){
+    var mismo = cs.filter(function(c){ return c.company === a.customer; })[0];
+    if(mismo) sel = custKey(mismo);
+  }
+  var otro = (a.customer && !cs.some(function(c){ return custKey(c) === sel; }))
+    ? '<option value="" selected>'+esc(a.customer)+'</option>' : '';
+  return '<select class="cell" aria-label="Customer" title="Customer of this sample" '+
+    'onchange="anCambiarCliente('+a.id+',this)">'+
+    (otro || (sel ? '' : '<option value="" selected>Choose customer</option>'))+
+    anOpcionesCliente(cs, sel)+'</select>';
+}
+function anCambiarCliente(id, el){
+  var c = el.value ? customerById(el.value) : null;
+  if(!c) return;
+  var db = getDB();
+  var a = (db.analysis||[]).filter(function(x){ return x.id === id; })[0];
+  if(!a || a.coaNo) return;
+  if(typeof logAnalysisChange==='function') logAnalysisChange(a, 'customer', a.customer, c.company);
+  a.customer = c.company; a.customerId = c.customerId; a.customerKey = custKey(c);
+  a.editedAt = localISOStr(); a.editedBy = currentUser ? currentUser.name : '—';
+  saveDB(db, 'analysis');
+  if(window.saveToFirebase) window.saveToFirebase('analysis', a);
+  toast('Analysis #'+(a.seq||'')+' is now for '+c.company);
+}
+
 function onAnalysisProduct(){
   var num = normNumber(document.getElementById('an-product').value);
   var p = findProduct(num);
@@ -740,9 +833,7 @@ function onAnalysisProduct(){
   });
   var ch = document.getElementById('an-cheese');
   if(p && ch && !ch.value) ch.value = p.name || '';
-  var c = (p && typeof productCustomer==='function') ? productCustomer(p) : null;
-  var el = document.getElementById('an-customer-cell');
-  if(el) el.textContent = c ? c.company : '—';
+  var c = anPintarCliente(p);
   var diaOrden = (document.getElementById('an-date')||{}).value || localDateStr();
   if(!anPonerOrdenCOA(num, diaOrden)) anPonerOrdenDelDia(c);
   setTimeout(anCheckLotOrden, 0);
@@ -774,8 +865,16 @@ function saveAnalysis(){
   var date = g('an-date') || localDateStr();
   var product = normNumber(g('an-product'));
   if(!product){ toast('Enter the product number'); return; }
+  // producto con varios clientes: sin escoger no se guarda (no se adivina)
+  var sc = document.getElementById('an-customer');
+  if(sc && !sc.value){
+    sc.classList.add('an-falta'); sc.focus();
+    toast('Choose the customer: product '+product+' goes to more than one');
+    return;
+  }
+  var cFila = anClienteFila(findProduct(product));
   // un LOT de Caputo en un producto "day first" no se guarda (js/core/lot.js)
-  if(typeof lotRevisar==='function' && lotFrenar(lotRevisar(product, g('an-lot'), date), function(bueno){
+  if(typeof lotRevisar==='function' && lotFrenar(lotRevisar(product, g('an-lot'), date, cFila), function(bueno){
     var e=document.getElementById('an-lot'); if(e){ e.value=bueno; delete e.dataset.auto; }
     saveAnalysis();
   })) return;
@@ -791,7 +890,7 @@ function saveAnalysis(){
                           '. Save another #'+seq+' anyway?')) return;
 
   var p = findProduct(product);
-  var c = (p && typeof productCustomer==='function') ? productCustomer(p) : null;
+  var c = cFila;
   var codigoNuevo = anLabelCode;
   var db = getDB(); if(!db.analysis) db.analysis = [];
   var rec = {

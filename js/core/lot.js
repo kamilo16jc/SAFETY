@@ -267,16 +267,17 @@ function lotEsCaputo(l, dia){
   return a <= 60 && a < b;
 }
 // null si esta bien; si no {lot, bueno, dia, producto, cliente}
-function lotRevisar(producto, lot, fecha){
+// cliente (opcional): el escogido en la muestra, si el producto tiene varios
+function lotRevisar(producto, lot, fecha, cliente){
   var p = (producto && typeof producto === 'object') ? producto
         : (producto && typeof findProduct === 'function') ? findProduct(producto) : null;
-  if(!p || lotFormatoProducto(p) !== 'dddyy') return null;
+  if(!p || (cliente ? lotFormatoDe(cliente) : lotFormatoProducto(p)) !== 'dddyy') return null;
   var l = String(lot || '').trim();
   if(!/^\d{5}$/.test(l)) return null;
   var dia = String(fecha || '').slice(0, 10) || localDateStr();
   if(!lotEsCaputo(l, dia)) return null;
   var del = lotComoFecha(l, 'yyddd');          // el dia que dice ese LOT de Caputo
-  var c = (typeof productCustomer === 'function') ? productCustomer(p) : null;
+  var c = cliente || ((typeof productCustomer === 'function') ? productCustomer(p) : null);
   return {lot:l, bueno:lotCodigo(del, 'dddyy'), dia:del, producto:p.number,
           cliente:(c && c.company) || lotNombreDddyy()};
 }
