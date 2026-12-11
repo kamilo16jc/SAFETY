@@ -144,12 +144,36 @@ function newCustomerHTML(pre){
     // este mismo bloque). El producto, su empaque y sus targets no son del
     // cliente: se ponen en el producto.
     (typeof custCoaHeadHTML === 'function' ? custCoaHeadHTML(pre+'-nc', {}) : '')+
-    '<div class="sub-label">Lab form</div>'+
-    '<div class="pair">'+
-      campo('prefix','Form prefix (optional)',' autocapitalize="characters"')+
-      '<div class="select-wrap"><select class="field" id="'+pre+'-nc-form">'+
-        customerFormOptions('')+'</select></div>'+
+    // Lo mismo que pide Customers: antes aqui faltaban el LOT, el COA y el
+    // laboratorio, y el cliente quedaba a medias (pedido del usuario, 10 dic).
+    '<div class="sub-label">LOT number</div>'+
+    '<div class="select-wrap"><select class="field" id="'+pre+'-nc-lotfmt" aria-label="LOT format of its products">'+
+      '<option value="">Caputo · YYDDD (today '+
+        (typeof lotCodigo==='function' ? lotCodigo(localDateStr(),'yyddd') : '')+')</option>'+
+      '<option value="dddyy">Day first · DDDYY (today '+
+        (typeof lotCodigo==='function' ? lotCodigo(localDateStr(),'dddyy') : '')+')</option>'+
+    '</select></div>'+
+    '<div class="sub-label">Certificate (COA)</div>'+
+    '<label class="lab-check cu-lab-ask"><input type="checkbox" id="'+pre+'-nc-coa" checked>'+
+      '<span><b>This customer needs a COA</b><br>'+
+      'Unchecked: its samples are still tested, but they do not show up in COA Generator.</span></label>'+
+    '<div class="sub-label">Laboratory</div>'+
+    '<label class="lab-check cu-lab-ask"><input type="checkbox" id="'+pre+'-nc-lab" '+
+      'onchange="ncLabToggle(\''+pre+'\')">'+
+      '<span><b>Samples go to the external lab</b><br>'+
+      'Every product of this customer is sent with the same tests.</span></label>'+
+    '<div id="'+pre+'-nc-labbox" hidden>'+
+      '<div class="sub-label">Lab form</div>'+
+      '<div class="pair">'+
+        campo('prefix','Form prefix (optional)',' autocapitalize="characters"')+
+        '<div class="select-wrap"><select class="field" id="'+pre+'-nc-form" '+
+          'onchange="renderNewCustomerTests(\''+pre+'\')">'+
+          customerFormOptions('')+'</select></div>'+
+      '</div>'+
+      '<div class="sub-label">Lab tests</div>'+
+      '<div class="cu-tests" id="'+pre+'-nc-tests"></div>'+
     '</div>'+
+    '<div class="sub-label">Lab rules</div>'+
     '<div class="pair">'+
       campo('per','Samples per order',' inputmode="numeric" value="1"')+
       '<label class="lab-check" style="margin:0"><input type="checkbox" id="'+pre+'-nc-numbered">'+
@@ -170,6 +194,14 @@ function toggleNewCustomer(pre, force){
   if(show){
     var c = pel(pre,'nc-company'); if(c) c.focus();
   }
+}
+
+// Va al laboratorio: solo entonces se piden la forma y los tests
+function ncLabToggle(pre){
+  var on = !!(pel(pre,'nc-lab')||{}).checked;
+  var box = pel(pre,'nc-labbox');
+  if(box) box.hidden = !on;
+  if(on) renderNewCustomerTests(pre);
 }
 
 // Los tests que ofrece la forma elegida
@@ -197,9 +229,15 @@ function saveNewCustomer(pre, btn){
   if(!company){ toast('Enter the company name'); return; }
   if(!id){ toast('Enter the customer ID'); return; }
 
-  // Aqui el cliente nace sin tests: si va al laboratorio, sus tests se marcan
-  // en la pantalla Customers, una vez para todas sus referencias.
+  // Igual que en Customers: si no va al laboratorio, no lleva tests
+  var vaLab = !!(pel(pre,'nc-lab')||{}).checked;
   var tests = [];
+  if(vaLab){
+    var tb = pel(pre,'nc-tests');
+    if(tb) tb.querySelectorAll('input[data-nc-test]:checked').forEach(function(b){
+      tests.push(b.getAttribute('data-nc-test'));
+    });
+  }
 
   var per = parseInt(g('nc-per'), 10);
   var cust = {
@@ -215,13 +253,16 @@ function saveNewCustomer(pre, btn){
     code: g('nc-code'),
     // los objetivos son del producto (Add Product y el catalogo), no del cliente
     targets: {},
-    prefix: g('nc-prefix').toUpperCase(),
+    prefix: vaLab ? g('nc-prefix').toUpperCase() : '',
     form: (pel(pre,'nc-form')||{}).value || 'general',
+    lab: vaLab,
     tests: tests,
+    coa: (pel(pre,'nc-coa') || {checked:true}).checked !== false,
+    lotFormat: g('nc-lotfmt') === 'dddyy' ? 'dddyy' : '',
     products: [],
     allItems: false,
     numbered: !!(pel(pre,'nc-numbered')||{}).checked,
-    samplesPerOrder: isNaN(per) ? 1 : per,
+    samplesPerOrder: isNaN(per) ? 1 : Math.max(1, per),
     createdBy: currentUser ? currentUser.name : '\u2014',
     createdAt: localISOStr()
   };
@@ -238,12 +279,26 @@ function saveNewCustomer(pre, btn){
     (tests.length ? ' \u00b7 '+tests.length+' test(s)' : ' \u00b7 no tests'),
     currentUser?currentUser.name:'\u2014');
 
-  // Queda elegido para el producto que se esta creando
+  // Queda elegido para el producto. Si estaba la lista de varios abierta, se
+  // suma a los ya marcados en vez de borrarlos.
+  var many = pel(pre,'cmany'), box = pel(pre,'cpicks');
+  var varios = many && many.style.display !== 'none';
+  var marcados = [];
+  if(varios && box) box.querySelectorAll('input[type=checkbox]:checked').forEach(function(c){ marcados.push(c.value); });
   toggleNewCustomer(pre, false);
-  setCustomerMode(pre, 'one');
-  fillProdCustomerSelect(cust.uid, pre);
-  renderCustomerPicks(pre, [cust.uid]);
-  onProdCustomerChange(pre);
+  // La forma queda limpia para el siguiente cliente
+  var nc = pel(pre,'newcust');
+  if(nc){
+    nc.querySelectorAll('input[type=text]').forEach(function(i){ i.value = ''; });
+    var pp = pel(pre,'nc-per'); if(pp) pp.value = '1';
+    var nn = pel(pre,'nc-numbered'); if(nn) nn.checked = false;
+    var co = pel(pre,'nc-coa'); if(co) co.checked = true;
+    var lb = pel(pre,'nc-lab'); if(lb){ lb.checked = false; ncLabToggle(pre); }
+    var lf = pel(pre,'nc-lotfmt'); if(lf) lf.value = '';
+  }
+  fillProdCustomerSelect(varios ? (marcados[0] || cust.uid) : cust.uid, pre);
+  renderCustomerPicks(pre, varios ? marcados.concat([cust.uid]) : [cust.uid]);
+  setCustomerMode(pre, varios ? 'many' : 'one');
   refreshLabTestPicker(pre);
   toast(company+' saved');
 }
