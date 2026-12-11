@@ -6,7 +6,7 @@
 // LA VERSION es la fecha de la publicacion: año.mes.dia (26.11.17), y si hay
 // otra el mismo dia 26.11.17.1, 26.11.17.2... (pedido del usuario, 17 nov
 // 2026). Al publicar se cambia SOLO esta linea. Las de antes eran vN.
-const VERSION = '26.12.10.6';
+const VERSION = '26.12.10.7';
 const CACHE = 'nexora-qc-' + VERSION;
 // Archivos de CDN con la version en la direccion (el lector de LOT: ~6-9 MB).
 // Nunca cambian, asi que viven aparte y NO se borran en cada publicacion: si
@@ -32,7 +32,7 @@ const SHELL = [
   './js/modules/check-timer.js','./js/modules/search.js','./js/modules/activity.js',
   './js/modules/hold-notify.js','./js/modules/metal.js','./js/modules/preop.js','./js/integrations/preop-pdf.js','./js/modules/products.js',
   './js/modules/customers.js',
-  './js/modules/catalog.js','./js/modules/scanner.js','./js/modules/production.js','./js/modules/orders.js','./js/modules/ops-common.js','./js/modules/ops-attendance.js','./js/modules/ops-output.js','./js/modules/ops-downtime.js','./js/modules/ops-reports.js','./js/modules/samplelist.js','./js/modules/lab.js','./js/modules/analysis.js','./js/modules/yeast.js','./js/modules/lab-tests.js','./js/modules/lab-form.js','./js/modules/coa.js','./js/modules/coa-log.js','./js/modules/stock.js','./js/modules/labels.js',
+  './js/modules/catalog.js','./js/modules/scanner.js','./js/modules/production.js','./js/modules/orders.js','./js/modules/ops-common.js','./js/modules/ops-attendance.js','./js/modules/ops-output.js','./js/modules/ops-downtime.js','./js/modules/ops-reports.js','./js/modules/samplelist.js','./js/modules/lab.js','./js/modules/analysis.js','./js/modules/yeast.js','./js/modules/lab-tests.js','./js/modules/lab-form.js','./js/modules/coa.js','./js/modules/coa-log.js','./js/modules/stock.js','./js/modules/fichas.js','./js/modules/labels.js',
   './js/modules/lab-send.js','./js/modules/raw.js','./js/modules/renumber.js','./js/modules/grilling.js','./js/integrations/grilling-pdf.js','./js/export/xlsx-write.js','./js/modules/capa.js','./js/modules/shift.js',
   './js/export/pdf-reports.js','./js/export/excel.js','./js/export/dash-pdf.js',
   './js/export/capa-pdf.js','./js/export/shift-pdf.js',
