@@ -539,7 +539,8 @@ exports.safetyLabQueueRun = onSchedule({
 });
 
 // ===== SAFETY → EXCEL "COA Sample Analysis" DEL EQUIPO (functions/coalog.js) =====
-// Cada 5 minutos: las muestras de Sample Analysis que cambiaron van a la hoja
+// Cada 15 minutos (11 dic 2026: cada 5 gastaba el limite diario de lecturas
+// de caputo-cheese): las muestras de Sample Analysis que cambiaron van a la hoja
 // COA<año> por el mismo flujo de las formas (op 'coaSync' → Office Script
 // "SAFETY COA sync"). Una vez por hora repasa 60 dias y los conflictos.
 // Y de vuelta (10 dic 2026): la misma vuelta lee la hoja y copia a Sample
@@ -550,7 +551,7 @@ const COA_LOG = require("./coalog")({
   flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
 });
 exports.safetyCoaLogRun = onSchedule({
-  schedule: "every 5 minutes", region: REGION, secrets: [CAPUTO_SA],
+  schedule: "*/15 * * * *", region: REGION, secrets: [CAPUTO_SA],   // en :00 cae la vuelta de 60 dias
   memory: "512MiB", timeoutSeconds: 300, maxInstances: 1,
 }, async () => {
   const r = await COA_LOG.runOnce({ wide: new Date().getUTCMinutes() < 5 });
