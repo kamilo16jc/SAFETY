@@ -95,6 +95,7 @@ function goTo(id){
   if(id==='screen-labresults') initLabResults();
   if(id==='screen-coastatus') initCoaStatus();
   if(id==='screen-coastock') initStock();
+  if(id==='screen-coaformats') initFichas();
   if(id==='screen-raw') initRawSection('raw');
   if(id==='screen-dry') initRawSection('dry');
   if(id==='screen-formag') initRawSection('formag');
@@ -196,6 +197,7 @@ var CRUMBS = {
   'screen-labresults':['COA', 'Lab Results'],
   'screen-coastatus':['COA', 'Status'],
   'screen-coastock':['COA', 'Stock Customers'],
+  'screen-coaformats':['COA', 'COA Formats'],
   'screen-weight':   ['Capture', 'Weight Log'],
   'screen-seal':     ['Capture', 'Bag Seal'],
   'screen-gmp':      ['Capture', 'GMP Audit'],

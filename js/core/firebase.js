@@ -634,6 +634,38 @@
     return function(){ vivo = false; if(quitar) quitar(); };
   };
 
+  // ---- FICHAS COA (cliente + producto): coaFichas (js/modules/fichas.js) ----
+  // Lo que lleva el COA de cada cliente para cada producto. Es CONFIDENCIAL y
+  // pesa (~800 fichas): vive solo en Firestore y en memoria, nunca en el
+  // localStorage del telefono. Se escucha desde que se abre una pantalla de COA.
+  window.coaFichasWatch = function(cb){
+    var quitar = null, vivo = true;
+    authReady.then(function(){
+      if(!vivo) return;
+      quitar = onSnapshot(collection(db, 'coaFichas'),
+        function(s){ cb(s.docs.map(function(d){ var x = d.data(); x.id = d.id; return x; })); },
+        function(e){ console.error('COA formats sync error:', e && e.code); cb(null, e); });
+    });
+    return function(){ vivo = false; if(quitar) quitar(); };
+  };
+  window.coaFichaSave = async function(id, data){
+    var payload = Object.assign({}, data); delete payload.id;
+    await setDoc(doc(db, 'coaFichas', String(id)), payload);
+    return true;
+  };
+  // Importacion: de 400 en 400 (el limite de un lote es 500)
+  window.coaFichasPut = async function(lista){
+    for(var i = 0; i < lista.length; i += 400){
+      var b = writeBatch(db);
+      lista.slice(i, i + 400).forEach(function(x){
+        var p = Object.assign({}, x); delete p.id;
+        b.set(doc(db, 'coaFichas', String(x.id)), p);
+      });
+      await b.commit();
+    }
+    return lista.length;
+  };
+
   // Arranca los listeners en tiempo real cuando la sesión anónima esté lista.
   // Ya no hay polling cada 60s: onSnapshot trae solo los cambios.
   authReady.then(function(){

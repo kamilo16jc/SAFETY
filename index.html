@@ -408,6 +408,44 @@
   <datalist id="sk-product-list"></datalist>
 </div>
 
+<div class="screen" id="screen-coaformats">
+  <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
+  <div class="form-title">COA Formats</div>
+
+  <div class="sheet-bar">
+    <div class="sb-field"><label for="fi-q">Search</label>
+      <input type="search" class="field" id="fi-q" placeholder="Customer, ID, product # or description" autocomplete="off"
+             onkeydown="if(event.key==='Enter')fiBuscar()"></div>
+    <div class="sb-field"><label for="fi-estado">Status</label>
+      <div class="select-wrap"><select class="field" id="fi-estado">
+        <option value="all">All</option>
+        <option value="review">To review</option>
+        <option value="issues">Something to check</option>
+        <option value="verified">Verified</option>
+      </select></div></div>
+    <div class="sb-field"><label>&nbsp;</label>
+      <button class="btn-solid" aria-label="Search" title="Search" onclick="fiBuscar()"><span data-icon="search"></span></button></div>
+    <span class="sb-gap"></span>
+    <div class="sb-field" id="fi-import-wrap"><label>&nbsp;</label>
+      <label class="ico-btn" data-tip="Import COA formats (package built from the customers’ forms)" aria-label="Import COA formats">
+        <span data-icon="plus"></span>
+        <input type="file" accept=".json,application/json" style="display:none" onchange="fiImportar(this)"></label></div>
+  </div>
+
+  <div class="legend">
+    <div><span class="pill">To review</span>
+      One format per customer and product, read from the customer’s COA form. Open it, compare it with the form and
+      save it as verified: only verified formats will make COAs on their own.</div>
+    <div><span class="pill warn">Quality Manager</span>
+      Tests marked this way are left blank on the COA: the Quality Manager writes the lab result and signs.</div>
+    <div><span class="pill ok">Same product</span>
+      One product can be named, packed and tested differently for each customer: each format keeps its own.</div>
+  </div>
+
+  <div class="kpi-row" id="fi-kpis"></div>
+  <div id="fi-sheet"></div>
+</div>
+
 <div class="screen" id="screen-labels">
   <button class="back-btn" onclick="goBack()"><span class="btn-ico" data-icon="back"></span>Back</button>
   <div class="form-title">Sample Labels</div>
@@ -2608,6 +2646,7 @@
 <script src="js/modules/coa.js"></script>
 <script src="js/modules/coa-log.js"></script>
 <script src="js/modules/stock.js"></script>
+<script src="js/modules/fichas.js"></script>
 <script src="js/modules/labels.js"></script>
 <script src="js/modules/lab-send.js"></script>
 <script src="js/modules/raw.js"></script>

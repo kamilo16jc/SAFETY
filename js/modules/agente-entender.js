@@ -130,7 +130,7 @@ var AG_PANTALLAS_SIN = {
   'screen-attendance':['attendance', 'asistencia'], 'screen-output':['output', 'produccion'], 'screen-downtime':['downtime', 'paros'],
   'screen-opsreports':['operations search'], 'screen-products':['catalogo', 'catalog', 'product catalog', 'productos'],
   'screen-addproduct':['create product', 'crear producto', 'nuevo producto'], 'screen-customers':['customers', 'clientes'],
-  'screen-coa':['coa generator', 'generar coa', 'coa'], 'screen-coastatus':['coa status', 'estado del coa'], 'screen-coastock':['stock customers'],
+  'screen-coa':['coa generator', 'generar coa', 'coa'], 'screen-coastatus':['coa status', 'estado del coa'], 'screen-coastock':['stock customers'], 'screen-coaformats':['coa formats', 'formatos de coa', 'fichas coa'],
   'screen-lotsearch':['search', 'buscar', 'busqueda'], 'screen-dashboard':['dashboard', 'tablero'], 'screen-activity':['activity log', 'bitacora', 'actividad'],
   'screen-admin':['users', 'usuarios', 'roles', 'users and roles']
 };
