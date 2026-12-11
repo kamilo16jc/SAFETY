@@ -3522,3 +3522,7 @@ body.ui-fluent .nfield input.ninput[readonly]:focus{border-color:var(--border);b
 #ls-modal .field{margin-bottom:0}
 .ls-acts{justify-content:flex-end;gap:8px}
 #lsb-sheet td.lsb-file{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* COA en SharePoint: el resumen de lo que se hizo (coa.js coaSpResumen) */
+.coa-sp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px}
+.coa-sp-row b{font-weight:600;word-break:break-word}
+.rec-hint.bad{color:var(--fail)}

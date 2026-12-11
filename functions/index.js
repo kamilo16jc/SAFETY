@@ -441,6 +441,7 @@ exports.safetyPushKey = onRequest(Object.assign({}, OPTS, { secrets: [VAPID_PRIV
 //                      POST {op:'submit', ...forma}         -> guarda la copia / envia / programa
 //                      POST {op:'submit', forms:[...], sendToLab:true} -> varias formas en UN correo
 //                      POST {op:'schedule', subId, action}  -> cancel | reschedule | now | retry
+//                      POST {op:'coaMake', ...}             -> el COA en SharePoint (functions/coamake.js)
 //   safetyLabQueueRun  cada minuto: manda el siguiente de la fila (uno por minuto)
 //
 // En functions/.env (no esta en git):
@@ -472,6 +473,13 @@ async function labEmailCfg() {
 
 const LAB = require("./labsend")({
   dbE: fsEnviro, dbC: fsCaputo, FieldValue, buildLabEmail, emailCfg: labEmailCfg,
+  flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
+});
+
+// COA en SharePoint (functions/coamake.js): op 'coaMake' de safetyLabForm
+//   POST {op:'coaMake', custKey, num, fields, results} -> {ok, name, link, blank, warnings} | {ok:false, exists, error}
+const COA_MAKE = require("./coamake")({
+  dbE: fsEnviro, dbC: fsCaputo,
   flowUrl: () => process.env.FLOW_SAFETY_LAB_FORM || "",
 });
 
@@ -513,9 +521,10 @@ exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB"
     if (demasiadasLab(who.op)) { res.status(429).json({ ok: false, error: "too many forms, try later" }); return; }
     if (op === "submit") { res.status(200).json(Object.assign({ ok: true }, await LAB.submit(who, b))); return; }
     if (op === "schedule") { res.status(200).json(Object.assign({ ok: true }, await LAB.schedule(who, b))); return; }
+    if (op === "coaMake") { res.status(200).json(await COA_MAKE.make(who, b)); return; }
     res.status(400).json({ ok: false, error: "unknown op" });
   } catch (e) {
-    if (e instanceof LAB.Rechazo) { res.status(e.status).json({ ok: false, error: e.message }); return; }
+    if (e instanceof LAB.Rechazo || e instanceof COA_MAKE.Rechazo) { res.status(e.status).json({ ok: false, error: e.message }); return; }
     console.error("safetyLabForm", e);
     res.status(500).json({ ok: false, error: "server error" });
   }

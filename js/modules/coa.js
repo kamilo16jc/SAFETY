@@ -309,6 +309,7 @@ function coaState(a){
 }
 
 function initCoa(){
+  if(typeof fiCargar === 'function') fiCargar();      // el indice de formas (COA Formats) para SharePoint
   coaPicks = {}; coaDirty = false; renderCoaDirty();
   renderCoa();
 }
@@ -449,7 +450,7 @@ function coaRowHTML(a, i){
     '<td class="soft">'+(a.coaAt ? esc(fmtDate(a.coaAt))+' · '+esc(a.coaBy||'') : '—')+'</td>'+
     '<td>'+pill+dirty+'</td>'+
     '<td>'+(a.coaNo
-      ? '<button class="ico-btn sm" title="Open the certificate again" '+
+      ? coaSpBoton(a)+'<button class="ico-btn sm" title="Open the certificate again" '+
         'aria-label="Open certificate" onclick="reprintCoa('+a.id+')"><span data-icon="doc"></span></button>'
       : st==='ready'
         ? '<button class="sheet-btn" title="Issue the certificate for this record" '+
@@ -542,23 +543,97 @@ function generateCoa(){
   // ahi, en su boton, para imprimir de prisa.
   var todos = [];
   issued.forEach(function(g){ g.list.forEach(function(a){ todos.push(a); }); });
-  if(typeof downloadCoaXlsx === 'function'){
+  // Con su forma en el indice (COA › COA Formats): la forma REAL del cliente,
+  // llena, en SharePoint (BEAUTIFICATION). Sin forma: la plantilla de antes.
+  var enSP = todos.filter(function(a){ return !!coaSpForma(a); });
+  var locales = todos.filter(function(a){ return !coaSpForma(a); });
+  if(enSP.length) coaSpVarios(enSP);
+  if(locales.length && typeof downloadCoaXlsx === 'function'){
     var i = 0;
     var siguiente = function(){
-      if(i >= todos.length) return;
-      downloadCoaXlsx(todos[i++]).then(function(){ setTimeout(siguiente, 400); })
+      if(i >= locales.length) return;
+      downloadCoaXlsx(locales[i++]).then(function(){ setTimeout(siguiente, 400); })
         .catch(function(e){
           toast('Could not fill the form: '+(e.message||e));
           openCoaDocument(issued[0]);          // si la plantilla falla, al menos la vista
         });
     };
     siguiente();
-  } else {
+  } else if(locales.length){
     issued.forEach(openCoaDocument);
   }
   coaPicks = {};
   renderCoa();
   toast(issued.length===1 ? issued[0].no+' issued' : issued.length+' certificates issued');
+}
+
+// ---- El COA en SharePoint (pedido del usuario, 11 dic 2026) ----
+// El servidor (safetyLabForm op 'coaMake', functions/coamake.js) busca la forma
+// en el indice, la copia a QualityAssurance › BEAUTIFICATION con el nombre del
+// equipo ({ID}{#} COA-{LOT}[po{PO}].xlsx) y el script la llena. El Customer ID
+// lo pone el servidor y la forma tiene que decir el mismo (candado). Lo del
+// laboratorio, la expiracion escrita a mano y la firma quedan para el Quality
+// Manager. Nunca pisa un archivo que ya esta.
+function coaSpForma(a){
+  if(typeof fichaPara !== 'function') return null;
+  var c = coaCustomerOf(a);
+  if(!c || !custKey(c)) return null;
+  var f = fichaPara(c, a.product);
+  return (f && f.status === 'verified' && f.file) ? f : null;
+}
+function coaSpMake(a){
+  var c = coaCustomerOf(a), t = buildCoaTokens(a);
+  return lsCall({op:'coaMake', custKey:custKey(c), num:normNumber(a.product),
+    fields:{po:a.po||'', order:a.order||'', lot:t.LOT, mfg:t.MFGDATE, qty:''},
+    results:{moisture:t.MOIST, fat:t.FAT, ph:t.PH, yeast:t.YEAST, mold:t.MOLD}})
+    .then(function(r){ var j = r.j || {}; if(r.status !== 200 && !j.error) j.error = 'server error ('+r.status+')'; return j; });
+}
+function coaSpVarios(lista){
+  var res = [], i = 0;
+  toast('Making '+lista.length+' COA'+(lista.length === 1 ? '' : 's')+' in SharePoint…');
+  var sig = function(){
+    if(i >= lista.length){ coaSpResumen(res); return; }
+    var a = lista[i++];
+    if(lista.length > 1) toast('SharePoint · COA '+i+' of '+lista.length+'…');
+    coaSpMake(a).then(function(r){
+      res.push({a:a, r:r});
+      if(r.ok) coaSpGuardar(a.id, r);
+      sig();
+    });
+  };
+  sig();
+}
+function coaSpGuardar(id, r){
+  var db = getDB();
+  var a = (db.analysis||[]).filter(function(x){ return x.id === id; })[0];
+  if(!a) return;
+  a.coaFile = {name:r.name, link:r.link || '', at:localISOStr(), by:currentUser ? currentUser.name : '—'};
+  saveDB(db);
+  if(window.saveToFirebase) window.saveToFirebase('analysis', a);
+  logActivity('analysis', 'COA made in SharePoint', r.name, currentUser ? currentUser.name : '—');
+  renderCoa();
+}
+var COA_SP_CAMPO = {po:'Customer PO', order:'Caputo Order #', lot:'LOT', mfg:'Date of manufacture', exp:'Expiration date', qty:'Quantity'};
+function coaSpResumen(res){
+  var bien = res.filter(function(x){ return x.r.ok; }).length;
+  var body = res.map(function(x){
+    var a = x.a, r = x.r;
+    var abrir = r.link ? ' <a class="sheet-btn" href="'+esc(r.link)+'" target="_blank" rel="noopener">Open</a>' : '';
+    var cab = '<div class="coa-sp-row"><b>'+(r.ok ? '✓' : '✕')+' '+esc(r.name || ('#'+(a.seq||'')+' '+(a.product||'')))+'</b>'+abrir+'</div>';
+    if(!r.ok) return cab+'<div class="rec-hint bad">'+esc(r.error || 'Not made')+'</div>';
+    var faltan = (r.blank || []).map(function(k){ return COA_SP_CAMPO[k] || k; });
+    return cab+(faltan.length ? '<div class="rec-hint">For the Quality Manager: '+esc(faltan.join(', '))+'</div>' : '')+
+      ((r.warnings || []).length ? '<div class="rec-hint soft">'+esc(r.warnings.join(' · '))+'</div>' : '');
+  }).join('');
+  openRecordModal('COA in SharePoint · '+bien+' of '+res.length+' made',
+    '<div class="rec-hint">Saved in QualityAssurance › BEAUTIFICATION.</div>'+body,
+    '<button class="btn-solid" onclick="closeRecordModal()">Close</button>');
+}
+function coaSpBoton(a){
+  return (a.coaFile && a.coaFile.link)
+    ? '<a class="ico-btn sm" href="'+esc(a.coaFile.link)+'" target="_blank" rel="noopener" title="Open the COA in SharePoint · '+esc(a.coaFile.name||'')+'" '+
+      'aria-label="Open the COA in SharePoint"><span data-icon="grid"></span></a>'
+    : '';
 }
 
 // La vista de impresion de lo que este marcado, sin emitir ni numerar nada
