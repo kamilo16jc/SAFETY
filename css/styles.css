@@ -2316,6 +2316,10 @@ input[type=checkbox]:disabled{opacity:.45;cursor:default}
 .add-mini:hover{transform:translateY(-1px)}
 .add-mini:active{transform:translateY(1px)}
 .add-mini:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+/* Several / Only one: el mismo numero para varios clientes */
+.cmode-many{padding:.55em .9em;font-size:12.5px;flex-shrink:0}
+.cmode-many svg{width:15px;height:15px;flex-shrink:0}
+@media (max-width:560px){.cmode-row{flex-wrap:wrap}.cmode-row > div:first-child{flex-basis:100%}}
 
 /* la pregunta: dos casillas que se excluyen */
 .lt-ask-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px}

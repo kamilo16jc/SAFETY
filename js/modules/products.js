@@ -274,6 +274,14 @@ function labBlockHTML(pre, p){
           '<div class="select-wrap"><select class="field" id="'+pre+'-customer" '+
             'onchange="onProdCustomerChange(\''+pre+'\')"></select></div>'+
         '</div>'+
+        // El mismo numero se vende a varios clientes: abre la lista con casillas.
+        // Sin este boton la lista solo salia si el producto ya tenia varios.
+        '<button type="button" class="btn-ghost cmode-many" id="'+pre+'-cmany-btn" '+
+          'onclick="toggleManyCustomers(\''+pre+'\')" title="Sell this number to more than one customer">'+
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '+
+          'stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/>'+
+          '<path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.4c1.7.6 2.7 2.2 3 4.6"/></svg>'+
+          '<span>'+(mode==='many' ? 'Only one' : 'Several')+'</span></button>'+
         '<button type="button" class="add-mini" onclick="toggleNewCustomer(\''+pre+'\')">'+
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '+
           'stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button>'+
@@ -330,14 +338,37 @@ function filterCustomerPicks(pre){
 
 function setCustomerMode(pre, mode){
   var one = pel(pre,'cone'), many = pel(pre,'cmany');
-  if(one)  one.style.display  = mode==='one'  ? 'block' : 'none';
+  // Sin cliente el selector se queda a la vista: es donde se elige uno
+  if(one)  one.style.display  = mode==='many' ? 'none'  : 'block';
   if(many) many.style.display = mode==='many' ? 'block' : 'none';
+  var b = pel(pre,'cmany-btn');
+  if(b && b.querySelector('span')) b.querySelector('span').textContent = mode==='many' ? 'Only one' : 'Several';
   if(mode==='none'){
     var sel = pel(pre,'customer'); if(sel) sel.value = '';
     var box = pel(pre,'cpicks');
     if(box) box.querySelectorAll('input[type=checkbox]').forEach(function(c){ c.checked = false; });
   }
   onProdCustomerChange(pre);
+}
+
+// Boton Several / Only one. Al abrir la lista, el cliente que ya estaba elegido
+// queda marcado; al volver a uno, se queda el primero marcado.
+function toggleManyCustomers(pre){
+  var many = pel(pre,'cmany'), box = pel(pre,'cpicks'), sel = pel(pre,'customer');
+  var abierta = many && many.style.display !== 'none';
+  var checks = box ? box.querySelectorAll('input[type=checkbox]') : [];
+  if(!abierta){
+    var cur = sel ? sel.value : '';
+    checks.forEach(function(c){ if(cur && c.value===cur) c.checked = true; });
+    setCustomerMode(pre, 'many');
+    var q = pel(pre,'csearch'); if(q) q.focus();
+  } else {
+    var first = box ? box.querySelector('input[type=checkbox]:checked') : null;
+    var keep = first ? first.value : (sel ? sel.value : '');
+    checks.forEach(function(c){ c.checked = false; });
+    fillProdCustomerSelect(keep, pre);
+    setCustomerMode(pre, 'one');
+  }
 }
 
 // Sin botones de modo, el modo es lo que se vea: si la lista de varios esta
