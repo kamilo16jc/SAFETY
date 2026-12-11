@@ -20,9 +20,13 @@
 //   · Nunca se pisa un archivo (lo cuida el flujo); un solo COA por fila.
 //   · La primera vuelta solo marca lo que ya estaba listo (baseline): eso el
 //     equipo ya lo hizo a mano.
+//   · (12 dic) Si Moisture, Fat o pH se salen del rango del producto en Nexora
+//     (Products › labTargets, lo mismo que Sample Analysis pinta en rojo), el
+//     COA NO se hace: queda "⏸ Pending" con la explicacion. Se revisa otra vez
+//     si cambian los valores en la hoja (o con el reintento de la 1 am / 1 pm).
 //
 // Marcas (envirotrack, solo servidor): safetyCoaAuto/{serie-#}
-//   {kind: ok|no|exists|manual|done|baseline, at, sig, row, sheet, text, name,
+//   {kind: ok|no|range|exists|manual|done|baseline, at, sig, row, sheet, text, name,
 //    link, customerId, lot, shown, retryable}
 // Estado: safetyCoaAuto/_state {pending, pingAt, lastRun, week, baselineAt, ...}
 
@@ -34,7 +38,9 @@ const ESPERA_MS = 2 * 60 * 1000;    // entre una vuelta y la siguiente
 const REINTENTO_MS = 30 * 60 * 1000; // tras un error de la vuelta, o de SharePoint
 const LEASE_MS = 9 * 60 * 1000;
 const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXY".split("");
-const VISIBLES = { ok: true, no: true, exists: true };
+const VISIBLES = { ok: true, no: true, range: true, exists: true };
+// Lo que se compara con el rango del producto (las mismas llaves que labTargets)
+const RANGOS = [["moisture", "Moisture", " %"], ["fat", "Fat", " %"], ["ph", "pH", ""]];
 const QUIEN_AUTO = "COA auto (Excel)";
 
 module.exports = function (deps) {
@@ -102,6 +108,25 @@ module.exports = function (deps) {
     return null;
   }
 
+  // ¿Que se sale del rango del producto? Igual que outOfTarget() de la app: un
+  // valor que no es numero (vacio, "Pending") no se juzga, ni un rango vacio.
+  function fueraDeRango(prod, results) {
+    const lt = (prod && prod.labTargets) || {};
+    const out = [];
+    RANGOS.forEach(([k, nombre, u]) => {
+      const t = lt[k];
+      if (!t || (t.min == null && t.max == null)) return;
+      const x = parseFloat(String(results[k] == null ? "" : results[k]).replace(/[^0-9.\-]/g, ""));
+      if (isNaN(x)) return;
+      if ((t.min != null && x < t.min) || (t.max != null && x > t.max)) {
+        const spec = t.min != null && t.max != null ? t.min + " \u2013 " + t.max + u
+          : t.max != null ? "\u2264 " + t.max + u : "\u2265 " + t.min + u;
+        out.push(nombre + " " + x + u + " (spec " + spec + ")");
+      }
+    });
+    return out;
+  }
+
   // ---- la hoja ----
   async function leerFilas(now) {
     const today = U.hoy(new Date(now));
@@ -145,7 +170,7 @@ module.exports = function (deps) {
     return Object.assign(r, extra || {}, { kind: "no", text: t.charAt(0).toUpperCase() + t.slice(1) });
   };
 
-  async function uno(f, getClientes, now) {
+  async function uno(f, getClientes, now, getProductos) {
     const v = f.v;
     const r = { at: now, sig: firma(f), row: f.row, sheet: f.sheet, shown: false, prod: v.D, lot: v.F, customerId: v.C };
 
@@ -218,6 +243,18 @@ module.exports = function (deps) {
       mold: res2(val("S", "mold"), val("U", "mxMold")),
     };
     const fields = { po: val("H", "po"), order: v.G, lot: lot, mfg: fecha(dia), qty: "" };
+
+    // 5. Fuera del rango del producto: no se hace, queda pendiente con el porque
+    if (getProductos) {
+      const pn = U.codigo(a ? a.product : v.D);
+      const prod = pn ? (await getProductos()).find((p) => U.codigo(p.number) === pn) || null : null;
+      const fuera = fueraDeRango(prod, results);
+      if (fuera.length) {
+        return Object.assign(r, { kind: "range", nexoraId: id != null ? String(id) : "",
+          text: ("Product out of range: " + fuera.join("; ") + ". SAFETY did not make the COA: fix the value, " +
+            "or make the COA by hand if QA approves it.").slice(0, 300) });
+      }
+    }
 
     let out;
     try {
@@ -312,7 +349,7 @@ module.exports = function (deps) {
       listas.forEach((f, i) => {
         const m = marcas[i].exists ? marcas[i].data() : null;
         if (!m) { cand.push(f); return; }
-        if (m.kind !== "no") return;
+        if (m.kind !== "no" && m.kind !== "range") return;
         if (opts.retry || m.sig !== firma(f) || (m.retryable && now - (m.at || 0) > REINTENTO_MS)) cand.push(f);
       });
       cand.sort((x, y) => (x.d - y.d) || (x.n - y.n));       // las mas viejas primero
@@ -327,9 +364,36 @@ module.exports = function (deps) {
         }
         return clientes;
       };
+      // Los productos de estas filas (para el rango): una sola consulta y solo los
+      // que hacen falta (caputo esta en el plan gratis: nada de leer el catalogo entero)
+      let productos = null;
+      const getProductos = async () => {
+        if (productos) return productos;
+        const vs = new Set();
+        ahora.forEach((f) => {
+          const d = String(f.v.D || "").trim().toUpperCase();
+          if (!d) return;
+          vs.add(d);
+          const z = d.replace(/^0+/, "");
+          if (z) vs.add(z);
+          if (/^\d+$/.test(z) && z.length < 5) vs.add(z.padStart(5, "0"));
+        });
+        const lista = [...vs];
+        productos = [];
+        for (let i = 0; i < lista.length; i += 30) {
+          const q = await dbC().collection("products").where("number", "in", lista.slice(i, i + 30)).get();
+          q.docs.forEach((d) => productos.push(d.data()));
+        }
+        return productos;
+      };
+      const previa = new Map();
+      listas.forEach((f, i) => { if (marcas[i].exists) previa.set(f.key, marcas[i].data()); });
       const hechos = [];
       for (const f of ahora) {
-        const r = await uno(f, getClientes, now);
+        const r = await uno(f, getClientes, now, getProductos);
+        // Reintento con el mismo resultado: ya esta en el Excel, no se repite la linea
+        const p = previa.get(f.key);
+        if (p && p.shown && p.kind === r.kind && p.text === r.text) r.shown = true;
         res[r.kind] = (res[r.kind] || 0) + 1;
         hechos.push({ f, r });
         await col().doc(f.key).set(r);                        // la marca primero: nunca dos COA de una fila
@@ -339,7 +403,7 @@ module.exports = function (deps) {
       const pendientes = await col().where("shown", "==", false).limit(60).get();
       const porMostrar = [];
       const visto = new Set();
-      hechos.forEach(({ f, r }) => { if (VISIBLES[r.kind]) { porMostrar.push({ key: f.key, f: { row: f.row, d: f.d, n: f.n, sheet: f.sheet, C: f.v.C, D: f.v.D, F: f.v.F }, r }); visto.add(f.key); } });
+      hechos.forEach(({ f, r }) => { if (VISIBLES[r.kind] && !r.shown) { porMostrar.push({ key: f.key, f: { row: f.row, d: f.d, n: f.n, sheet: f.sheet, C: f.v.C, D: f.v.D, F: f.v.F }, r }); visto.add(f.key); } });
       pendientes.docs.forEach((d) => {
         if (visto.has(d.id) || d.id === "_state") return;
         const r = d.data();
@@ -398,5 +462,5 @@ module.exports = function (deps) {
     return run({ retry: !!st.retryNext });
   }
 
-  return { run, avisar, siPendiente, lista, coincide, lunes, serialLocal, firma, deNexora, uno };
+  return { run, avisar, siPendiente, lista, coincide, lunes, serialLocal, firma, deNexora, uno, fueraDeRango };
 };
