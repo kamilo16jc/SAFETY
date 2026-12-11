@@ -596,7 +596,9 @@ exports.safetyCoaLogRun = onSchedule({
 // (Customer + Order # + Yeast + Mold) y escribe el aviso en la columna Z y en
 // la pestana "COA Status". Solo lee caputo-cheese cuando hay algo que hacer.
 // Despliegue: firebase deploy --only functions:safety:safetyCoaPing,functions:safety:safetyCoaAutoRun --project envirotrack-5173f
-const COA_AUTO = require("./coaauto")({ dbE: fsEnviro, dbC: fsCaputo, coaLog: COA_LOG, coaMake: COA_MAKE });
+// Interruptor: COA_AUTO_ON=1 en functions/.env (y desplegar). Apagado no hace nada.
+const COA_AUTO = require("./coaauto")({ dbE: fsEnviro, dbC: fsCaputo, coaLog: COA_LOG, coaMake: COA_MAKE,
+  on: () => process.env.COA_AUTO_ON === "1" });
 const RITMO_PING = { desde: 0, n: 0 };
 exports.safetyCoaPing = onRequest({ region: REGION, memory: "256MiB", timeoutSeconds: 30, maxInstances: 1 }, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }

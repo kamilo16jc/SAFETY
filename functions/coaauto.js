@@ -278,6 +278,8 @@ module.exports = function (deps) {
   // opts.retry: vuelve a intentar todos los "Not made" (la vuelta de la 1 am)
   async function run(opts) {
     opts = opts || {};
+    // Interruptor (COA_AUTO_ON=1 en functions/.env): apagado no hace nada, ni el baseline
+    if (deps.on && !deps.on()) return { off: true };
     const now = nowFn();
     if (!(await tomar(now))) return { busy: true };
     const res = { read: 0, ready: 0, ok: 0, no: 0, exists: 0, manual: 0, done: 0, baseline: 0, later: 0, shown: 0 };
@@ -386,6 +388,7 @@ module.exports = function (deps) {
   }
   // Cada 2 minutos: solo si hubo aviso (1 lectura de envirotrack; caputo no se toca)
   async function siPendiente() {
+    if (deps.on && !deps.on()) return null;
     const now = nowFn();
     const d = await stateRef().get();
     const st = d.exists ? d.data() : {};
