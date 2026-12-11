@@ -557,9 +557,7 @@ function armarHoja(h: ExcelScript.Worksheet) {
   pinta("F3", "#FFF2CC", "#7F6000");
   h.getRange("C3:C4").getFormat().getFont().setColor("#404040");
   h.getRange("E3:E4").getFormat().getFont().setColor("#404040");
-  // el texto de G3 es largo: a la izquierda para que se vea entero sobre H3 (vacia)
   h.getRange("G3").getFormat().getFont().setColor("#404040");
-  h.getRange("G3").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.left);
   // la hora de la ultima revision va en H4 (ancha), con el texto en el formato
   const lc = h.getRange("H4");
   lc.setNumberFormat("\"Last check: \"m/d/yyyy h:mm AM/PM");
@@ -576,6 +574,9 @@ function armarHoja(h: ExcelScript.Worksheet) {
   h.getRange("C:C").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
   h.getRange("E:G").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
   h.getRange("I:J").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
+  // el texto de G3 es largo: a la izquierda (despues de centrar la columna) para
+  // que se vea entero sobre H3, que queda vacia
+  h.getRange("G3").getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.left);
   h.getRange("H:H").getFormat().setWrapText(true);
   const anchos = [110, 80, 34, 80, 66, 52, 100, 330, 46, 72];
   for (let i = 0; i < anchos.length; i++) {
