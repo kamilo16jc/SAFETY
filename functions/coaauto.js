@@ -45,7 +45,7 @@ const QUIEN_AUTO = "COA auto (Excel)";
 
 module.exports = function (deps) {
   const { dbE, dbC, coaLog, coaMake } = deps;
-  const since = deps.since || U.SINCE;
+  const since = deps.since || U.SINCE_IN;
   const nowFn = deps.now || (() => Date.now());
   const col = () => dbE().collection("safetyCoaAuto");
   const stateRef = () => col().doc("_state");
@@ -114,6 +114,12 @@ module.exports = function (deps) {
     const lt = (prod && prod.labTargets) || {};
     const out = [];
     RANGOS.forEach(([k, nombre, u]) => {
+      // Un numero mal escrito ("16..22", "5,1O") no puede salir en un COA, tenga rango o no
+      const crudo = String(results[k] == null ? "" : results[k]).trim();
+      if (/\d/.test(crudo) && !/^[<>\u2264\u2265~]?\s*\d+(\.\d+)?\s*%?$/.test(crudo)) {
+        out.push(nombre + " \"" + crudo.slice(0, 20) + "\" is not a number");
+        return;
+      }
       const t = lt[k];
       if (!t || (t.min == null && t.max == null)) return;
       const x = parseFloat(String(results[k] == null ? "" : results[k]).replace(/[^0-9.\-]/g, ""));
@@ -251,7 +257,8 @@ module.exports = function (deps) {
       const fuera = fueraDeRango(prod, results);
       if (fuera.length) {
         return Object.assign(r, { kind: "range", nexoraId: id != null ? String(id) : "",
-          text: ("Product out of range: " + fuera.join("; ") + ". SAFETY did not make the COA: fix the value, " +
+          text: ((fuera.every((x) => /is not a number$/.test(x)) ? "Check the value: " : "Product out of range: ") +
+            fuera.join("; ") + ". SAFETY did not make the COA: fix the value, " +
             "or make the COA by hand if QA approves it.").slice(0, 300) });
       }
     }

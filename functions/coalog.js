@@ -35,6 +35,9 @@ const crypto = require("crypto");
 
 const TZ = "America/Chicago";
 const SINCE = "2026-12-09";            // desde aqui escribe SAFETY (dia del pedido)
+// Desde aqui se LEE la hoja (filas a Sample Analysis y COA automatico). El 12 dic
+// 2026 el usuario pidio incluir el 12/8; lo que SAFETY escribe sigue desde SINCE.
+const SINCE_IN = "2026-12-08";
 const DRY = false;                     // true = el script solo dice que haria
 const LAST = "Y";
 const BATCH = 40;                      // filas por llamada al flujo
@@ -212,6 +215,7 @@ module.exports = (deps) => {
   const lockRef = () => dbE().collection("safetyOpLocks").doc("coaLog");
   const inCol = () => dbE().collection("safetyCoaIn");     // fila del Excel (dia-#) → muestra de SAFETY
   const since = deps.since || SINCE;
+  const sinceIn = deps.sinceIn || deps.since || SINCE_IN;
   const dry = deps.dry != null ? !!deps.dry : DRY;
   const revDry = deps.revDry != null ? !!deps.revDry : REV_DRY;
   const fill = Array.isArray(deps.fill) ? deps.fill : FILL;
@@ -260,7 +264,7 @@ module.exports = (deps) => {
   // devuelve un resumen para el log, sin clientes ni productos: dia#numero>que.
   async function vuelta(today, opts, now) {
     let desde = masDias(today, opts.wide ? -60 : -READ_DAYS);
-    if (desde < since) desde = since;
+    if (desde < sinceIn) desde = sinceIn;
     const res = { read: 0, created: 0, updated: 0, fields: 0, same: 0, conflict: 0, dup: 0, gone: 0, skipped: 0,
       dry: revDry, detail: [] };
     const nota = (f, que) => { if (res.detail.length < 80) res.detail.push(f.d + "#" + f.n + ">" + que + "@" + f.row); };
@@ -279,7 +283,7 @@ module.exports = (deps) => {
       if (Array.isArray(j.read)) leidas.push(...j.read);
     }
     res.read = leidas.length;
-    const ini = serie(since);
+    const ini = serie(sinceIn);
     const filas = [];
     leidas.forEach((x) => {
       if (!Array.isArray(x) || x.length < 26) return;
@@ -581,5 +585,5 @@ module.exports = (deps) => {
 module.exports.serie = serie;
 module.exports.CHECK = CHECK;
 // Lo que usa coaauto.js para leer las filas igual que la vuelta
-module.exports.util = { TZ, SINCE, LAST, CHECK, SOFT, READ_DAYS, QUIEN, serie, serieX, numero, deExcel, diaDe,
+module.exports.util = { TZ, SINCE, SINCE_IN, LAST, CHECK, SOFT, READ_DAYS, QUIEN, serie, serieX, numero, deExcel, diaDe,
   hoy, masDias, ahoraLocal, rastro, unaPorRegistro, codigo, eq, sha, t };
