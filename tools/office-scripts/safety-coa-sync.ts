@@ -632,7 +632,7 @@ function armarHoja(h: ExcelScript.Worksheet) {
     [ST_TXT.range, "Moisture, Fat or pH is out of the product's range in Nexora. SAFETY did not make the COA. " +
       "If the value is fixed in this table, SAFETY checks it again by itself; if QA approves it, make the COA by hand."],
     [ST_TXT.exists, "A COA with that name already exists. SAFETY never writes over a file."],
-    ["Only rows with Customer + Order # + Yeast + Mold are sent. STOCK rows are never sent.", ""],
+    ["Only rows with Customer + Order # + PO# + Yeast + Mold are sent. No PO# yet = no COA. STOCK rows are never sent.", ""],
     ["\"Checked by\" is yours: SAFETY never writes in it.", ""],
   ]);
   const ks = ["ok", "no", "range", "exists"];

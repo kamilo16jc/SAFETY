@@ -593,7 +593,7 @@ exports.safetyCoaLogRun = onSchedule({
 // Analysis) llama a safetyCoaPing; el ping solo deja "pendiente" (no trae
 // datos ni hace nada mas, por eso no lleva clave). safetyCoaAutoRun mira cada
 // 2 minutos: si hay pendiente, lee la hoja, hace los COA de las filas listas
-// (Customer + Order # + Yeast + Mold) y escribe el aviso en la columna Z y en
+// (Customer + Order # + PO# + Yeast + Mold) y escribe el aviso en la columna Z y en
 // la pestana "COA Status". Solo lee caputo-cheese cuando hay algo que hacer.
 // Despliegue: firebase deploy --only functions:safety:safetyCoaPing,functions:safety:safetyCoaAutoRun --project envirotrack-5173f
 // Interruptor: COA_AUTO_ON=1 en functions/.env (y desplegar). Apagado no hace nada.

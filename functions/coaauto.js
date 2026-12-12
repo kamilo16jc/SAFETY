@@ -10,8 +10,10 @@
 //   Ademas la vuelta de la 1 am reintenta los "Not made".
 //
 // Reglas del usuario:
-//   · Lista = Customer (C) + Order # (G) + Yeast (R) + Mold (S) con valor (no
-//     "Pending"). PO no obligatorio. STOCK nunca.
+//   · Lista = Customer (C) + Order # (G) + PO# (H) + Yeast (R) + Mold (S) con
+//     valor (no "Pending"). STOCK nunca.
+//   · (12 dic) Con Order # pero SIN PO no se hace: es solo una muestra y aun no se
+//     sabe el cliente final. Cuando escriben el PO, la fila queda lista sola.
 //   · El Y&M capturado en Nexora se manda A MANO (Generate COA): si el Y&M de
 //     la hoja es el que se escribio en Nexora (el rastro de la muestra dice que
 //     lo puso una persona en Nexora, no el Excel), aqui no se hace.
@@ -73,6 +75,8 @@ module.exports = function (deps) {
   }
   const norm = (s) => String(s == null ? "" : s).toUpperCase().replace(/[^A-Z0-9]/g, "");
   const listoYM = (v) => { const s = String(v == null ? "" : v).trim(); return !!s && !/pend/i.test(s); };
+  // Un PO de verdad: vacio, "Pending", "N/A", "TBD" o guiones no cuentan
+  const listoPO = (v) => { const s = String(v == null ? "" : v).trim(); return /[A-Z0-9]/i.test(s) && !/^(pend|n\s*\/?\s*a$|tbd|none$|no po)/i.test(s); };
   const fecha = (iso) => {
     const m = String(iso || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
     return m ? Number(m[2]) + "/" + Number(m[3]) + "/" + m[1] : "";
@@ -165,7 +169,7 @@ module.exports = function (deps) {
   function lista(f) {
     const v = f.v;
     if (!v.C || /stock/i.test(v.C) || /stock/i.test(v.G)) return false;
-    return !!(v.D && v.G && listoYM(v.R) && listoYM(v.S));
+    return !!(v.D && v.G && listoPO(v.H) && listoYM(v.R) && listoYM(v.S));
   }
   const firma = (f) => U.sha(["C", "D", "F", "G", "H", "I", "J", "K", "L", "M", "N", "R", "S", "T", "U"]
     .map((c) => f.v[c]).join("|"));
