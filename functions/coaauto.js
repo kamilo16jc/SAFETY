@@ -93,6 +93,58 @@ module.exports = function (deps) {
     if (n === id || n === nom) return true;
     return !!nom && n.length >= 4 && (nom.startsWith(n) || n.startsWith(nom));
   }
+  // Nombre PARECIDO (12 dic 2026): "C&F" = "C And F", sin "The", Inc, LLC, Company...
+  // una S de plural, o UNA letra de diferencia en UNA palabra de 8 o mas ("Specialies").
+  // En palabras cortas no: East / West son dos clientes. Entre varios parecidos manda
+  // la forma verificada de ese producto (clienteDeHoja).
+  const SOBRAN = /^(THE|INC|LLC|LTD|CO|CORP|COMPANY|CORPORATION)$/;
+  const limpio = (s) => String(s == null ? "" : s).toUpperCase().replace(/&/g, " AND ").replace(/['\u2019.]/g, "")
+    .split(/[^A-Z0-9]+/).filter((x) => x && !SOBRAN.test(x));
+  function distancia(x, y) {
+    let p = Array.from({ length: y.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= x.length; i++) {
+      const q = [i];
+      for (let j = 1; j <= y.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+      p = q;
+    }
+    return p[y.length];
+  }
+  function parecido(texto, c) {
+    const x = limpio(texto), y = limpio(c && c.company);
+    if (x.join("").length < 4 || y.join("").length < 4) return false;
+    if (x.join("") === y.join("")) return true;
+    if (x.length !== y.length) return false;
+    let distintas = 0;
+    for (let i = 0; i < x.length; i++) {
+      if (x[i] === y[i]) continue;
+      distintas++;
+      const plural = Math.min(x[i].length, y[i].length) >= 4 && (x[i] + "S" === y[i] || y[i] + "S" === x[i]);
+      const dedo = Math.min(x[i].length, y[i].length) >= 8 && !/\d/.test(x[i] + y[i]) && distancia(x[i], y[i]) === 1;
+      if (!plural && !dedo) return false;
+    }
+    return distintas === 1 && x.length > 1;
+  }
+  // Los que tienen la forma de ese producto verificada en COA Formats
+  async function conForma(xs, num) {
+    const out = [];
+    for (const c of xs.slice(0, 10)) {
+      const k = String(c.uid || c.customerId || "").replace(/[^A-Za-z0-9-]/g, "_");
+      const d = await dbC().doc("coaFichas/cf-" + k + "-" + num).get();
+      if (d.exists && d.get("status") === "verified" && d.get("file")) out.push(c);
+    }
+    return out;
+  }
+  // El cliente de Nexora del nombre escrito en la hoja: {c} o {why}
+  async function clienteDeHoja(texto, clientes, num) {
+    let xs = clientes.filter((x) => coincide(texto, x));
+    if (xs.length === 1) return { c: xs[0] };
+    if (!xs.length) xs = clientes.filter((x) => parecido(texto, x));
+    if (!xs.length) return { why: "The customer \"" + texto + "\" is not in Nexora: write its Customer ID." };
+    const f = num ? await conForma(xs, num) : [];
+    if (f.length === 1) return { c: f[0] };
+    if (!f.length && xs.length === 1) return { c: xs[0] };
+    return { why: "The customer \"" + texto + "\" matches more than one Nexora customer: write its Customer ID." };
+  }
   // El valor que tiene Nexora lo escribio una persona en Nexora (no vino del Excel)
   function deNexora(a, campo) {
     if (!a || !U.t(a[campo])) return false;
@@ -216,18 +268,14 @@ module.exports = function (deps) {
     let c = (a && a.origin !== "excel") ? clienteDeMuestra(a, clientes) : null;
     const delNexora = !!c;
     if (c) {
-      if (!coincide(v.C, c)) {
+      if (!coincide(v.C, c) && !parecido(v.C, c)) {
         return no(r, "The customer in the table (" + v.C + ") is not the Nexora customer of this sample (" +
           c.customerId + "). Fix the one that is wrong.");
       }
     } else {
-      const xs = clientes.filter((x) => coincide(v.C, x));
-      if (xs.length !== 1) {
-        return no(r, xs.length
-          ? "The customer \"" + v.C + "\" matches more than one Nexora customer: write its Customer ID."
-          : "The customer \"" + v.C + "\" is not in Nexora: write its Customer ID.");
-      }
-      c = xs[0];
+      const h = await clienteDeHoja(v.C, clientes, num5(a ? a.product : v.D));
+      if (!h.c) return no(r, h.why);
+      c = h.c;
     }
     r.customerId = String(c.customerId || "");
 
@@ -473,5 +521,5 @@ module.exports = function (deps) {
     return run({ retry: !!st.retryNext });
   }
 
-  return { run, avisar, siPendiente, lista, coincide, lunes, serialLocal, firma, deNexora, uno, fueraDeRango };
+  return { run, avisar, siPendiente, lista, coincide, parecido, clienteDeHoja, lunes, serialLocal, firma, deNexora, uno, fueraDeRango };
 };
