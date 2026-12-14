@@ -27,9 +27,13 @@
 //     COA NO se hace: queda "⏸ Pending" con la explicacion. Se revisa otra vez
 //     si cambian los valores en la hoja (o con el reintento de la 1 am / 1 pm).
 //
+//   · (14 dic) Si alguien borra la pestana "COA Status", se rehace con sus lineas
+//     (las de la semana + los ✕ / ⏸ sin iniciales) a partir de las marcas: solo se
+//     escriben las lineas, NUNCA se vuelve a hacer un COA por eso.
+//
 // Marcas (envirotrack, solo servidor): safetyCoaAuto/{serie-#}
 //   {kind: ok|no|range|exists|manual|done|baseline, at, sig, row, sheet, text, name,
-//    link, customerId, lot, shown, retryable}
+//    link, customerId, lot, shown, shownAt, by, retryable}   by = iniciales de Checked by
 // Estado: safetyCoaAuto/_state {pending, pingAt, lastRun, week, baselineAt, ...}
 
 const U = require("./coalog").util;
@@ -44,6 +48,8 @@ const VISIBLES = { ok: true, no: true, range: true, exists: true };
 // Lo que se compara con el rango del producto (las mismas llaves que labTargets)
 const RANGOS = [["moisture", "Moisture", " %"], ["fat", "Fat", " %"], ["ph", "pH", ""]];
 const QUIEN_AUTO = "COA auto (Excel)";
+// Cambiar este valor rehace UNA vez las lineas de la pestana (el 14 dic la borraron)
+const REHACER = "2026-12-14";
 
 module.exports = function (deps) {
   const { dbE, dbC, coaLog, coaMake } = deps;
@@ -196,6 +202,7 @@ module.exports = function (deps) {
     if (desde < since) desde = since;
     const ini = U.serie(since);
     const filas = [];
+    const hoja = { tab: true, seen: [] };      // la pestana COA Status: ¿existe? y sus iniciales
     for (let y = Number(desde.slice(0, 4)); y <= Number(today.slice(0, 4)); y++) {
       let j;
       try {
@@ -205,6 +212,8 @@ module.exports = function (deps) {
         if (/no sheet/.test(String(e && e.message))) continue;
         throw e;
       }
+      if (j.tab === false) hoja.tab = false;
+      if (Array.isArray(j.seen)) hoja.seen = j.seen;
       (j.read || []).forEach((x) => {
         if (!Array.isArray(x) || x.length < 26) return;
         const f = { row: x[0], sheet: "COA" + y, v: {} };
@@ -216,7 +225,7 @@ module.exports = function (deps) {
         filas.push(f);
       });
     }
-    return filas;
+    return { filas, hoja };
   }
   function lista(f) {
     const v = f.v;
@@ -384,7 +393,7 @@ module.exports = function (deps) {
       const sd = await stateRef().get();
       const st = sd.exists ? sd.data() : {};
       const semana = lunes(now);
-      const filas = await leerFilas(now);
+      const { filas, hoja } = await leerFilas(now);
       res.read = filas.length;
       const listas = filas.filter(lista);
       res.ready = listas.length;
@@ -447,12 +456,24 @@ module.exports = function (deps) {
       };
       const previa = new Map();
       listas.forEach((f, i) => { if (marcas[i].exists) previa.set(f.key, marcas[i].data()); });
+      // Las iniciales de "Checked by" se guardan en la marca, por si borran la pestana
+      for (const x of hoja.seen) {
+        const key = x[0] + "-" + x[1], by = String(x[2] || "").slice(0, 20), p = previa.get(key);
+        if (!p || !by || p.by === by) continue;
+        p.by = by;
+        await col().doc(key).set({ by }, { merge: true });
+      }
       const hechos = [];
       for (const f of ahora) {
         const r = await uno(f, getClientes, now, getProductos);
         // Reintento con el mismo resultado: ya esta en el Excel, no se repite la linea
         const p = previa.get(f.key);
-        if (p && p.shown && p.kind === r.kind && p.text === r.text) r.shown = true;
+        if (p && p.shown && p.kind === r.kind && p.text === r.text) {
+          r.shown = true;
+          r.shownAt = p.shownAt || p.at || now;
+          if (p.by) r.by = p.by;
+        }
+        previa.set(f.key, r);
         res[r.kind] = (res[r.kind] || 0) + 1;
         hechos.push({ f, r });
         await col().doc(f.key).set(r);                        // la marca primero: nunca dos COA de una fila
@@ -471,10 +492,26 @@ module.exports = function (deps) {
         porMostrar.push({ key: d.id, f: { row: r.row, d: dd, n: nn, sheet: r.sheet, C: r.customerId || "", D: r.prod || "", F: r.lot || "" }, r });
       });
       const nuevaSemana = (st.week || 0) < semana;
-      if (porMostrar.length || nuevaSemana) {
+      // La pestana no esta (la borraron): se rehacen sus lineas con lo ya guardado.
+      // Solo se escribe la pestana; aqui no se hace ningun COA.
+      const rehacer = [];
+      if (!hoja.tab || st.redo !== REHACER) {
+        const ya = new Set(porMostrar.map((x) => x.key));
+        listas.forEach((f) => {
+          const r = previa.get(f.key);
+          if (!r || !VISIBLES[r.kind] || ya.has(f.key)) return;
+          const when = serialLocal(r.shownAt || r.at || now);
+          if (when < semana && (r.by || (r.kind !== "no" && r.kind !== "range"))) return;   // la limpieza del lunes
+          rehacer.push({ when, date: f.d, seq: f.n, cust: r.customerId || f.v.C, prod: f.v.D, lot: r.lot || f.v.F,
+            kind: r.kind, text: r.text || "", link: r.link || "", by: r.by || "" });
+        });
+        rehacer.sort((x, y) => (x.when - y.when) || (x.date - y.date) || (x.seq - y.seq));   // el script pone la ultima arriba
+        res.redone = rehacer.length;
+      }
+      if (porMostrar.length || nuevaSemana || rehacer.length) {
         const cuando = serialLocal(now);
-        const lines = porMostrar.map(({ f, r }) => ({ when: cuando, date: f.d, seq: f.n, cust: r.customerId || f.C,
-          prod: f.D, lot: r.lot || f.F, kind: r.kind, text: r.text || "", link: r.link || "" }));
+        const lines = rehacer.concat(porMostrar.map(({ f, r }) => ({ when: cuando, date: f.d, seq: f.n, cust: r.customerId || f.C,
+          prod: f.D, lot: r.lot || f.F, kind: r.kind, text: r.text || "", link: r.link || "" })));
         const hojas = [...new Set(porMostrar.map((x) => x.f.sheet).filter(Boolean))];
         if (!hojas.length) hojas.push("COA" + U.hoy(new Date(now)).slice(0, 4));
         for (let i = 0; i < hojas.length; i++) {
@@ -485,8 +522,8 @@ module.exports = function (deps) {
           if (!/^ok/.test(String(j.status || ""))) throw new Error("COA Status: " + String(j.status || "no answer").slice(0, 120));
         }
         const b = dbE().batch();
-        porMostrar.forEach((x) => b.set(col().doc(x.key), { shown: true }, { merge: true }));
-        b.set(stateRef(), { week: semana }, { merge: true });
+        porMostrar.forEach((x) => b.set(col().doc(x.key), { shown: true, shownAt: now }, { merge: true }));
+        b.set(stateRef(), { week: semana, redo: REHACER }, { merge: true });
         await b.commit();
         res.shown = porMostrar.length;
       }

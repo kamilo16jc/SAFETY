@@ -20,6 +20,8 @@
 // los "Not made" / "Pending" sin iniciales en Checked by se quedan). Nada mas se toca.
 // (12 dic) "⏸ Pending" = fuera del rango del producto (Moisture/Fat/pH): no se hizo.
 // Una fila del Excel tiene UNA linea en la pestana: la nueva reemplaza a la vieja.
+// (14 dic) Con "read" tambien dice si la pestana existe (tab) y las iniciales de
+// "Checked by" (seen): si alguien la borra, la funcion la rehace con sus lineas.
 // Se escribe a mano en el editor de Office Scripts: cada cambio aqui = pegarlo
 // otra vez en el script del OneDrive del usuario.
 interface Fila {
@@ -54,6 +56,7 @@ interface Linea {
   kind: string;
   text: string;
   link: string;
+  by?: string;
 }
 interface Aviso {
   marks: Marca[];
@@ -239,14 +242,22 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
     h.status = cambio ? "updated" : "same";
   }
   let leidas: (string | number | boolean)[][] = [];
+  let tab = true;
+  let seen: (string | number)[][] = [];
   if (p.read) {
     leidas = leer(ws, p.last, last, p.read.from, p.read.max);
+    const h = workbook.getWorksheet(HOJA);
+    tab = h ? true : false;
+    if (h) {
+      seen = leerLineas(h).filter((x) => !vacio(x[9] as string))
+        .map((x) => [serie(x[1]), numero(x[2]), String(x[9]).trim().slice(0, 20)]);
+    }
   }
   let aviso = "";
   if (p.status) {
     aviso = avisar(workbook, ws, p.last, last, p.status);
   }
-  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out, read: leidas, status: aviso });
+  return JSON.stringify({ ok: true, dry: p.dry, last: last, results: out, read: leidas, tab: tab, seen: seen, status: aviso });
 }
 
 // Las filas desde el dia "from", de abajo hacia arriba, en bloques de 300.
@@ -474,7 +485,7 @@ function avisar(workbook: ExcelScript.Workbook, ws: ExcelScript.Worksheet, col: 
     if (!ST_TXT[l.kind]) {
       continue;
     }
-    nuevas.push([l.when, l.date, l.seq, l.cust, l.prod, l.lot, ST_TXT[l.kind], l.text, "", ""]);
+    nuevas.push([l.when, l.date, l.seq, l.cust, l.prod, l.lot, ST_TXT[l.kind], l.text, "", l.by ? l.by : ""]);
     links.push(l.link);
   }
   // Una linea por fila del Excel: la vieja de la misma fila (dia + #) se va. Si
