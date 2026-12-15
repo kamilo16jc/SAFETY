@@ -336,6 +336,125 @@ function labFormDownload(blob, filename){
   setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
 }
 
+// ---- Corregir el LOT de una forma (pedido del usuario, 14 dic 2026) ----
+// Al bajar la forma todo queda "Sent" y esas filas salen de Pending: el LOT
+// solo se podia cambiar buscando "Sent" o "All" en Lab Samples, y nadie lo
+// sabia. Aqui se corrige desde la misma forma, antes de mandarla al lab.
+//   · Programada o enviandose: ese correo ya lleva la forma vieja adentro, asi
+//     que primero se cancela en Lab Submissions (y se vuelve a mandar).
+//   · Ya enviada al lab: se puede, pero se avisa que el lab tiene la vieja.
+//   · Si ya habia copia en SharePoint, se guarda la corregida (otro nombre:
+//     el nombre lleva los LOT; la vieja se queda, el flujo no borra).
+//   · Un LOT de Caputo en un producto "day first" no pasa (lotRevisar).
+//   · Cada cambio va al Activity Log con el LOT de antes y el nuevo.
+var lfLots = null;     // {key, date, rows}
+function lfLotsGrupo(key, date){
+  return labFormGroups().filter(function(x){ return custKey(x.customer) === key && x.date === date; })[0] || null;
+}
+function lfLotsAbrir(key, date){
+  var g = lfLotsGrupo(key, date);
+  if(!g){ toast('That form is not in the list anymore'); return; }
+  var envios = (typeof lsSubsDe === 'function') ? lsSubsDe(key, date).filter(function(s){ return s.sendToLab; }) : [];
+  var vivo = envios.filter(function(s){ return /Scheduled|In line|Sending/.test(s.status || ''); })[0];
+  if(vivo){
+    if(typeof showGuardModal === 'function'){
+      showGuardModal({icon:'alert', title:'This form is on its way to the lab',
+        detail:'The e-mail '+(vivo.status === 'Scheduled' ? 'is scheduled' : 'is being sent')+' with the form as it is now.',
+        ask:'Cancel it in Lab Submissions first, fix the LOT here and send it again.',
+        primaryLabel:'OK', onPrimary:function(){ if(typeof closeDupModal === 'function') closeDupModal(); }});
+    } else toast('Cancel the e-mail in Lab Submissions first, then fix the LOT');
+    return;
+  }
+  var ya = envios.filter(function(s){ return s.status === 'Sent to lab'; })[0];
+  if(ya && !confirm('This form was already e-mailed to the lab'+(ya.sentAt || ya.at ? ' ('+String(ya.sentAt || ya.at).slice(0, 10)+')' : '')+
+     '.\n\nFixing the LOT here does not change what the lab got: you would send them the corrected form. Continue?')) return;
+  var m = document.getElementById('lf-lots-modal');
+  if(!m){ toast('Fix the LOT in Lab Samples (Status: All)'); return; }
+  var rows = labFormRows(g);
+  lfLots = {key:key, date:date, rows:rows};
+  document.getElementById('lf-lots-info').textContent =
+    g.customer.company+' · collected '+fmtDate(g.date)+' · '+rows.length+' product'+(rows.length === 1 ? '' : 's')+
+    (g.sent ? ' · '+g.sent+' of '+g.runs.length+' marked Sent' : '');
+  document.getElementById('lf-lots-body').innerHTML = rows.map(function(row, i){
+    var r = row.run;
+    return '<tr>'+
+      '<td class="mid">'+esc(String(r.line || '\u2014'))+'</td>'+
+      '<td class="code">'+esc(row.code || r.product || '\u2014')+'</td>'+
+      '<td class="wide">'+esc(row.sample || '\u2014')+'</td>'+
+      '<td><input class="cell mono" id="lf-lot-'+i+'" placeholder="LOT" value="'+esc(r.lot || '')+'" autocomplete="off"></td>'+
+    '</tr>';
+  }).join('');
+  document.getElementById('lf-lots-note').innerHTML = '';
+  m.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  if(typeof renderIcons === 'function') renderIcons(m);
+  var primero = document.getElementById('lf-lot-0');
+  if(primero) primero.focus();
+}
+function lfLotsCerrar(){
+  var m = document.getElementById('lf-lots-modal');
+  if(m) m.style.display = 'none';
+  document.body.style.overflow = '';
+  lfLots = null;
+}
+// "Use X": el LOT bueno de un producto day first
+function lfLotsUsar(i, lot){
+  var inp = document.getElementById('lf-lot-'+i);
+  if(inp) inp.value = lot;
+  document.getElementById('lf-lots-note').innerHTML = '';
+}
+function lfLotsGuardar(){
+  if(!lfLots) return;
+  var nota = document.getElementById('lf-lots-note');
+  var cambios = [];
+  for(var i = 0; i < lfLots.rows.length; i++){
+    var r = lfLots.rows[i].run;
+    var inp = document.getElementById('lf-lot-'+i);
+    var nuevo = String(inp ? inp.value : '').trim();
+    var antes = String(r.lot || '').trim();
+    if(nuevo === antes) continue;
+    if(!nuevo){ nota.innerHTML = '<span class="pill bad">Line '+esc(String(r.line))+' · '+esc(r.product || '')+': the lab form needs a LOT</span>'; if(inp) inp.focus(); return; }
+    var rv = (typeof lotRevisar === 'function') ? lotRevisar(r.product, nuevo, r.date) : null;
+    if(rv){
+      nota.innerHTML = '<span class="pill bad">'+esc(rv.lot)+' is a Caputo LOT · '+esc(rv.producto)+' uses the day-first LOT (DDDYY): '+esc(rv.bueno)+'</span> '+
+        '<button class="btn-ghost sm" type="button" onclick="lfLotsUsar('+i+',\''+esc(rv.bueno)+'\')">Use '+esc(rv.bueno)+'</button>';
+      if(inp) inp.focus();
+      return;
+    }
+    cambios.push({id:r.id, antes:antes, nuevo:nuevo, line:r.line, product:r.product});
+  }
+  if(!cambios.length){ lfLotsCerrar(); toast('No LOT changed'); return; }
+  var key = lfLots.key, date = lfLots.date;
+  var g = lfLotsGrupo(key, date);
+  var db = getDB();
+  var quien = currentUser ? currentUser.name : '—';
+  cambios.forEach(function(c){
+    var run = (db.runs || []).filter(function(x){ return x.id === c.id; })[0];
+    if(!run) return;
+    run.lot = c.nuevo;
+    c.run = run;
+  });
+  saveDB(db, 'runs');
+  cambios.forEach(function(c){
+    if(c.run && c.run._fbId && window.saveToFirebaseAt) window.saveToFirebaseAt('runs', c.run._fbId, c.run);
+    logActivity('lab', 'Lab sample LOT corrected',
+      (g ? g.customer.company+' · ' : '')+date+' · Line '+c.line+' · '+(c.product || '—')+' · LOT '+(c.antes || '—')+' → '+c.nuevo, quien);
+  });
+  lfLotsCerrar();
+  if(typeof refreshRunViews === 'function') refreshRunViews(); else if(typeof renderLab === 'function') renderLab();
+  // Sample Analysis lleva su propio LOT (sale en el COA): solo se avisa
+  var otros = (typeof getAnalyses === 'function') ? getAnalyses().filter(function(a){
+    return cambios.some(function(c){ return a.runId === c.id && String(a.lot || '').trim() === c.antes && c.antes; });
+  }).length : 0;
+  // Si ya habia copia en SharePoint se guarda la corregida
+  var habiaCopia = (typeof lsSubsDe === 'function') && lsSubsDe(key, date).some(function(s){ return s.copy === 'ok' || s.status === 'Saved'; });
+  if(habiaCopia && typeof lsGuardarCopia === 'function'){
+    labFormBuild(key, date).then(lsGuardarCopia).catch(function(e){ console.warn('lab copy', e); });
+  }
+  toast(cambios.length+' LOT'+(cambios.length === 1 ? '' : 's')+' fixed ✓ · the form goes with the new LOT'+
+        (otros ? ' · Sample Analysis still has the old LOT' : ''));
+}
+
 // ---- Panel de submissions listas, dentro de Lab Samples ----
 function renderLabForms(){
   var el = document.getElementById('lab-forms');
@@ -372,7 +491,10 @@ function renderLabForms(){
         '<td class="num">'+g.runs.length+'</td>'+
         '<td class="code soft">'+esc(g.customer.form||'general')+'</td>'+
         '<td class="wide">'+st+(typeof lsPillDe === 'function' ? lsPillDe(custKey(g.customer), g.date) : '')+'</td>'+
-        '<td class="lf-acts"><button class="ico-btn sm" title="Download the submission form (a copy is saved in SharePoint)" '+
+        '<td class="lf-acts"><button class="ico-btn sm" title="Fix a LOT in this form (also after Sent)" aria-label="Fix LOTs" '+
+          'onclick="lfLotsAbrir(\'' + esc(custKey(g.customer)) + '\',\'' + esc(g.date) + '\')">'+
+          '<span data-icon="tag"></span></button>'+
+          '<button class="ico-btn sm" title="Download the submission form (a copy is saved in SharePoint)" '+
           'aria-label="Generate submission form" '+
           'onclick="generateLabForm(\'' + esc(custKey(g.customer)) + '\',\'' + esc(g.date) + '\')">'+
           '<span data-icon="grid"></span></button>'+

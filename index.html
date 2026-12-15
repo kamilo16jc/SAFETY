@@ -2562,6 +2562,28 @@
   </div>
 </div>
 
+<!-- FIX THE LOTS OF A LAB FORM, ALSO AFTER SENT (js/modules/lab-form.js lfLots*) -->
+<div id="lf-lots-modal" class="rec-modal">
+  <div class="rec-box ls-box">
+    <div class="rec-modal-head">
+      <div class="rec-modal-title">Fix LOTs</div>
+      <button class="rec-close" onclick="lfLotsCerrar()" aria-label="Close"><span data-icon="close"></span></button>
+    </div>
+    <div class="rec-modal-body">
+      <div class="rec-hint" id="lf-lots-info"></div>
+      <div class="sheet-wrap"><table class="sheet"><thead><tr>
+        <th>Line</th><th>Code</th><th class="wide">Sample</th><th>LOT</th>
+      </tr></thead><tbody id="lf-lots-body"></tbody></table></div>
+      <div id="lf-lots-note"></div>
+      <div class="rec-hint">Download the form again or send it: it goes with the new LOT.</div>
+    </div>
+    <div class="rec-modal-actions ls-acts">
+      <button class="btn-ghost" onclick="lfLotsCerrar()">Cancel</button>
+      <button class="btn-solid" onclick="lfLotsGuardar()"><span class="btn-ico" data-icon="check"></span>Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- RECORD VIEWER (Search) -->
 <div id="record-modal" class="rec-modal" onclick="if(event.target===this)closeRecordModal()">
   <div class="rec-box">
