@@ -6,7 +6,9 @@
 // cliente, orden— viene de alla y no se toca aqui.
 //
 // A todos los productos se les hace placa, menos a los que en Products estan
-// marcados sin placa o sin muestra de laboratorio: esos ni aparecen.
+// marcados sin placa: esos ni aparecen. "Lab samples per run" en 0 solo dice que
+// no se manda muestra al laboratorio de fuera; la placa de aqui se hace igual
+// (19 dic 2026: se escondian, y en el Excel del equipo todas tenian lectura).
 var YM_DAYS = 5;
 var ymView = 'ready';        // ready | waiting | done | all
 var ymFrom = '', ymTo = '', ymQuery = '';
@@ -67,8 +69,7 @@ function ymPlate(number){
   var p = (typeof findProduct==='function') ? findProduct(number) : null;
   if(!p) return true;                        // si no esta en el catalogo, se asume que si
   if(p.plate === false) return false;        // marcado "sin placa" en Products
-  if(typeof productSampleCount==='function' && productSampleCount(p)===0) return false;
-  return true;                               // el resto lleva placa
+  return true;                               // el resto lleva placa, aunque no vaya al lab de fuera
 }
 
 // ---- Filtros ----

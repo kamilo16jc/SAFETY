@@ -349,7 +349,9 @@ function ribbonPendientes(){
   }
   if(typeof ymDone === 'function' && typeof ymDueDate === 'function'){
     var placas = (getDB().analysis || []).filter(function(a){
-      return a.stockOf == null && !ymDone(a) && ymDueDate(a) && ymDueDate(a) <= hoy;
+      // las mismas que lista Yeast & Mold: un producto sin placa no se cuenta
+      return a.stockOf == null && !ymDone(a) && ymDueDate(a) && ymDueDate(a) <= hoy &&
+             (typeof ymPlate !== 'function' || ymPlate(a.product));
     }).length;
     out.push({n:placas, t:'Placas listas para leer', s:'screen-yeast', m:'lab'});
   }
