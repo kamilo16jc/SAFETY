@@ -14,9 +14,10 @@
 //     valor (no "Pending"). STOCK nunca.
 //   · (12 dic) Con Order # pero SIN PO no se hace: es solo una muestra y aun no se
 //     sabe el cliente final. Cuando escriben el PO, la fila queda lista sola.
-//   · El Y&M capturado en Nexora se manda A MANO (Generate COA): si el Y&M de
-//     la hoja es el que se escribio en Nexora (el rastro de la muestra dice que
-//     lo puso una persona en Nexora, no el Excel), aqui no se hace.
+//   · (19 dic) El Y&M cuenta igual si se leyo en Nexora o se escribio en el Excel:
+//     con Sync Excel llega a la hoja y la fila lista tiene su COA. Antes el de
+//     Nexora se apartaba ("manual") para mandarlo a mano; esas filas se retoman
+//     solas. Si la muestra ya tiene COA en Nexora, no se hace otro.
 //   · El Customer ID de Nexora es el que verifica; el de la hoja tiene que
 //     coincidir (ID o nombre). Si no, "Not made" con el motivo.
 //   · Nunca se pisa un archivo (lo cuida el flujo); un solo COA por fila.
@@ -27,12 +28,14 @@
 //     COA NO se hace: queda "⏸ Pending" con la explicacion. Se revisa otra vez
 //     si cambian los valores en la hoja (o con el reintento de la 1 am / 1 pm).
 //
+//   · (19 dic) Lo mismo con Yeast y Mold sobre su maximo, o "TNTC".
+//
 //   · (14 dic) Si alguien borra la pestana "COA Status", se rehace con sus lineas
 //     (las de la semana + los ✕ / ⏸ sin iniciales) a partir de las marcas: solo se
 //     escriben las lineas, NUNCA se vuelve a hacer un COA por eso.
 //
 // Marcas (envirotrack, solo servidor): safetyCoaAuto/{serie-#}
-//   {kind: ok|no|range|exists|manual|done|baseline, at, sig, row, sheet, text, name,
+//   {kind: ok|no|range|exists|done|baseline (manual = de antes del 19 dic, se retoma), at, sig, row, sheet, text, name,
 //    link, customerId, lot, shown, shownAt, by, retryable}   by = iniciales de Checked by
 // Estado: safetyCoaAuto/_state {pending, pingAt, lastRun, week, baselineAt, ...}
 
@@ -46,7 +49,11 @@ const LEASE_MS = 9 * 60 * 1000;
 const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXY".split("");
 const VISIBLES = { ok: true, no: true, range: true, exists: true };
 // Lo que se compara con el rango del producto (las mismas llaves que labTargets)
-const RANGOS = [["moisture", "Moisture", " %"], ["fat", "Fat", " %"], ["ph", "pH", ""]];
+const RANGOS = [["moisture", "Moisture", " %"], ["fat", "Fat", " %"], ["ph", "pH", ""],
+  ["yeast", "Yeast", " CFU/g"], ["mold", "Mold", " CFU/g"]];
+const PLACAS = { yeast: true, mold: true };
+// Demasiadas para contar (en la hoja lo escriben TNTC o NTNC): nunca sale solo en un COA
+const INCONTABLE = /^\W*(tntc|ntnc|tnc|too\s+(many|numerous).*|overgrown)\W*$/i;
 const QUIEN_AUTO = "COA auto (Excel)";
 // Cambiar este valor rehace UNA vez las lineas de la pestana (el 14 dic la borraron)
 const REHACER = "2026-12-14";
@@ -151,13 +158,6 @@ module.exports = function (deps) {
     if (!f.length && xs.length === 1) return { c: xs[0] };
     return { why: "The customer \"" + texto + "\" matches more than one Nexora customer: write its Customer ID." };
   }
-  // El valor que tiene Nexora lo escribio una persona en Nexora (no vino del Excel)
-  function deNexora(a, campo) {
-    if (!a || !U.t(a[campo])) return false;
-    const ch = (Array.isArray(a.changes) ? a.changes : []).filter((x) => x && x.field === campo);
-    if (ch.length) { const u = ch[ch.length - 1]; return u.by !== U.QUIEN && u.by !== QUIEN_AUTO; }
-    return a.origin !== "excel";
-  }
   function clienteDeMuestra(a, lista) {
     if (!a) return null;
     const k = String(a.customerKey || "");
@@ -178,7 +178,11 @@ module.exports = function (deps) {
     RANGOS.forEach(([k, nombre, u]) => {
       // Un numero mal escrito ("16..22", "5,1O") no puede salir en un COA, tenga rango o no
       const crudo = String(results[k] == null ? "" : results[k]).trim();
-      if (/\d/.test(crudo) && !/^[<>\u2264\u2265~]?\s*\d+(\.\d+)?\s*%?$/.test(crudo)) {
+      if (PLACAS[k] && INCONTABLE.test(crudo)) { out.push(nombre + " " + crudo.slice(0, 20) + " (too many to count)"); return; }
+      // En las placas valen los miles con coma y las unidades: "1,200", "<10 CFU/g"
+      const bien = PLACAS[k] ? /^[<>\u2264\u2265~]?\s*(\d+|\d{1,3}(,\d{3})+)(\.\d+)?\s*(cfu\s*\/\s*g)?$/i
+        : /^[<>\u2264\u2265~]?\s*\d+(\.\d+)?\s*%?$/;
+      if (/\d/.test(crudo) && !bien.test(crudo)) {
         out.push(nombre + " \"" + crudo.slice(0, 20) + "\" is not a number");
         return;
       }
@@ -186,10 +190,11 @@ module.exports = function (deps) {
       if (!t || (t.min == null && t.max == null)) return;
       const x = parseFloat(String(results[k] == null ? "" : results[k]).replace(/[^0-9.\-]/g, ""));
       if (isNaN(x)) return;
-      if ((t.min != null && x < t.min) || (t.max != null && x > t.max)) {
+      // ">1000" con maximo 1000 tambien se pasa; "<10" cuenta como 10
+      if ((t.min != null && x < t.min) || (t.max != null && (x > t.max || (crudo.startsWith(">") && x >= t.max)))) {
         const spec = t.min != null && t.max != null ? t.min + " \u2013 " + t.max + u
           : t.max != null ? "\u2264 " + t.max + u : "\u2265 " + t.min + u;
-        out.push(nombre + " " + x + u + " (spec " + spec + ")");
+        out.push(nombre + " " + (crudo.startsWith(">") ? ">" : "") + x + u + " (spec " + spec + ")");
       }
     });
     return out;
@@ -263,11 +268,7 @@ module.exports = function (deps) {
       if (!qa.empty) a = U.unaPorRegistro(qa.docs.map((d) => d.data()))[0] || null;
     }
 
-    // 2. El Y&M se capturo en Nexora: ese COA lo manda el usuario a mano
-    if (a && ((deNexora(a, "yeast") && U.eq(a.yeast, v.R)) || (deNexora(a, "mold") && U.eq(a.mold, v.S)))) {
-      return Object.assign(r, { kind: "manual", shown: true });
-    }
-    // Ya tiene COA en Nexora (hecho a mano)
+    // 2. Ya tiene COA en Nexora (hecho a mano): no se hace otro
     if (a && (a.coaFile || a.coaNo)) return Object.assign(r, { kind: "done", shown: true });
 
     // 3. El cliente: manda el de Nexora; el de la hoja tiene que coincidir. Si la
@@ -387,7 +388,7 @@ module.exports = function (deps) {
     if (deps.on && !deps.on()) return { off: true };
     const now = nowFn();
     if (!(await tomar(now))) return { busy: true };
-    const res = { read: 0, ready: 0, ok: 0, no: 0, exists: 0, manual: 0, done: 0, baseline: 0, later: 0, shown: 0 };
+    const res = { read: 0, ready: 0, ok: 0, no: 0, exists: 0, done: 0, baseline: 0, later: 0, shown: 0 };
     try {
       await stateRef().set({ pending: false, retryNext: false, startedAt: now }, { merge: true });
       const sd = await stateRef().get();
@@ -417,6 +418,7 @@ module.exports = function (deps) {
       listas.forEach((f, i) => {
         const m = marcas[i].exists ? marcas[i].data() : null;
         if (!m) { cand.push(f); return; }
+        if (m.kind === "manual") { cand.push(f); return; }    // apartada con la regla vieja
         if (m.kind !== "no" && m.kind !== "range") return;
         if (opts.retry || m.sig !== firma(f) || (m.retryable && now - (m.at || 0) > REINTENTO_MS)) cand.push(f);
       });
@@ -558,5 +560,5 @@ module.exports = function (deps) {
     return run({ retry: !!st.retryNext });
   }
 
-  return { run, avisar, siPendiente, lista, coincide, parecido, clienteDeHoja, lunes, serialLocal, firma, deNexora, uno, fueraDeRango };
+  return { run, avisar, siPendiente, lista, coincide, parecido, clienteDeHoja, lunes, serialLocal, firma, uno, fueraDeRango };
 };
