@@ -19,6 +19,7 @@
 //          customer, customerKey, closed, createdAt, createdBy, editedAt, editedBy}
 
 var orView = 'open', orEditId = null, orPicks = [];
+var orCliente = '';          // el cliente escogido para la orden (custKey)
 
 function getOrders(){ var d = getDB(); if(!d.orders) d.orders = []; return d.orders; }
 
@@ -35,14 +36,40 @@ function initOrders(){
 }
 
 // ---- Cliente y LOT esperado ----
+// Todos los clientes de los productos de la orden, no solo el primero de cada
+// uno (pedido del usuario, 21 dic 2026: un producto de varios clientes quedaba
+// con uno fijo). Primero los que llevan todos los productos de la orden.
 function orClientes(nums){
-  var vistos = {}, out = [];
+  var cs = {}, cuenta = {}, orden = [];
   (nums || []).forEach(function(n){
     var p = (typeof findProduct === 'function') ? findProduct(n) : null;
-    var c = (p && typeof productCustomer === 'function') ? productCustomer(p) : null;
-    if(c && !vistos[c.company]){ vistos[c.company] = 1; out.push(c); }
+    if(!p || p.customerMode === 'none') return;
+    var l = (typeof productCustomers === 'function') ? productCustomers(p) : [];
+    if(!l.length && typeof productCustomer === 'function'){ var c1 = productCustomer(p); if(c1) l = [c1]; }
+    var vistos = {};
+    l.forEach(function(c){
+      var k = (typeof custKey === 'function') ? custKey(c) : c.company;
+      if(!k || vistos[k]) return;
+      vistos[k] = 1;
+      if(!cs[k]){ cs[k] = c; cuenta[k] = 0; orden.push(k); }
+      cuenta[k]++;
+    });
   });
-  return out;
+  var pos = orden.slice();
+  return orden.sort(function(a, b){ return (cuenta[b] - cuenta[a]) || (pos.indexOf(a) - pos.indexOf(b)); })
+    .map(function(k){ return {c:cs[k], k:k, todos:cuenta[k] === (nums || []).length}; });
+}
+// El cliente que se propone: el escogido si sigue en la lista; si no, el unico
+// que lleva todos los productos. Con varios posibles no se propone ninguno.
+function orClientePropuesto(lista){
+  if(orCliente && lista.some(function(x){ return x.k === orCliente; })) return orCliente;
+  if(lista.length === 1) return lista[0].k;
+  var todos = lista.filter(function(x){ return x.todos; });
+  return todos.length === 1 ? todos[0].k : '';
+}
+function orClienteEscogido(el){
+  orCliente = el.value || '';
+  el.classList.toggle('an-falta', !orCliente);
 }
 // ¿La orden se fabrica ese dia? (un dia, o del From al To)
 function orDesde(o){ return String((o && o.prodDate) || '').slice(0, 10); }
@@ -284,14 +311,33 @@ function orPintarNueva(){
   var box = document.getElementById('or-picks');
   if(box) box.innerHTML = orChipsHTML(orPicks, null);
   var cs = orClientes(orPicks);
-  var cu = document.getElementById('or-n-cust');
-  if(cu){
-    cu.textContent = !cs.length ? '—' : cs.length === 1 ? cs[0].company : 'Several customers';
-    cu.classList.toggle('warn', cs.length > 1);
+  // la orden que se edita conserva su cliente aunque el producto ya no lo tenga
+  var ed = (orEditId != null && typeof orderById === 'function') ? orderById(orEditId) : null;
+  if(ed && ed.customerKey && !cs.some(function(x){ return x.k === ed.customerKey; })){
+    var ce = (typeof customerById === 'function') ? customerById(ed.customerKey) : null;
+    cs.push({c:ce || {company:ed.customer || ed.customerKey}, k:ed.customerKey, todos:false});
   }
+  orCliente = orClientePropuesto(cs);
+  var cu = document.getElementById('or-n-cust');
+  if(!cu) return;
+  cu.classList.remove('warn');
+  if(cs.length < 2){
+    cu.textContent = cs.length ? cs[0].c.company : '\u2014';
+    return;
+  }
+  // varios clientes: se escoge (el mismo nombre dos veces lleva su Customer ID)
+  var rep = {};
+  cs.forEach(function(x){ rep[x.c.company] = (rep[x.c.company] || 0) + 1; });
+  cu.innerHTML = '<select class="cell'+(orCliente ? '' : ' an-falta')+'" id="or-customer" aria-label="Customer of this order" '+
+    'title="This product is sold to more than one customer: choose the customer of this order" onchange="orClienteEscogido(this)">'+
+    (orCliente ? '' : '<option value="" selected>Choose customer</option>')+
+    cs.map(function(x){
+      return '<option value="'+esc(x.k)+'"'+(x.k === orCliente ? ' selected' : '')+'>'+
+        esc(x.c.company + (rep[x.c.company] > 1 && x.c.customerId ? ' ('+x.c.customerId+')' : ''))+'</option>';
+    }).join('')+'</select>';
 }
 function orLimpiarFila(){
-  orEditId = null; orPicks = [];
+  orEditId = null; orPicks = []; orCliente = '';
   ['or-order', 'or-po', 'or-product', 'or-date', 'or-date-to', 'or-lot'].forEach(function(id){ var e = document.getElementById(id); if(e) e.value = ''; });
   var b = document.getElementById('or-save'); if(b) b.textContent = 'Add';
   var c = document.getElementById('or-cancel'); if(c) c.hidden = true;
@@ -314,7 +360,14 @@ function orSave(){
   if(otra && !confirm('Order '+order+' already exists. Save another one with the same number?')) return;
 
   var cs = orClientes(orPicks);
-  var c = cs[0] || null;
+  if(cs.length > 1 && !orCliente){
+    toast('These products are sold to more than one customer: choose the customer of this order');
+    var sc = document.getElementById('or-customer'); if(sc) sc.focus();
+    return;
+  }
+  var ck = cs.length > 1 ? orCliente : (cs[0] ? cs[0].k : '');
+  var c = ck ? ((typeof customerById === 'function' && customerById(ck)) ||
+               (cs.filter(function(x){ return x.k === ck; })[0] || {}).c || null) : null;
   var db = getDB(); if(!db.orders) db.orders = [];
   var quien = currentUser ? currentUser.name : '—';
   var rec;
@@ -329,7 +382,7 @@ function orSave(){
   rec.order = order; rec.po = po; rec.products = orPicks.slice(); rec.prodDate = date;
   if(hasta) rec.prodTo = hasta; else delete rec.prodTo;
   rec.lot = orLotNormal(g('or-lot'));
-  rec.customer = c ? c.company : ''; rec.customerKey = (c && typeof custKey === 'function') ? custKey(c) : '';
+  rec.customer = c ? c.company : ''; rec.customerKey = c ? ck : '';
   saveDB(db, 'orders');
   if(window.saveToFirebase) window.saveToFirebase('orders', rec);
   if(typeof logActivity === 'function')
@@ -346,7 +399,7 @@ function orSave(){
 function orEdit(id){
   var o = orderById(id);
   if(!o) return;
-  orEditId = o.id; orPicks = (o.products || []).slice();
+  orEditId = o.id; orPicks = (o.products || []).slice(); orCliente = o.customerKey || '';
   var set = function(k, v){ var e = document.getElementById(k); if(e) e.value = v || ''; };
   set('or-order', o.order); set('or-po', o.po); set('or-date', String(o.prodDate || '').slice(0, 10));
   set('or-date-to', orEsRango(o) ? orHasta(o) : '');

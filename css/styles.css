@@ -1481,6 +1481,7 @@ html::-webkit-scrollbar-thumb:hover{background-color:rgba(80,92,87,.65)}
 .or-acts .ico-btn.sm{width:28px;height:28px;margin-right:3px;vertical-align:middle}
 .or-acts .ico-btn.sm svg{width:14px;height:14px}
 #or-n-cust.warn{color:var(--warn);font-weight:600}
+#or-n-cust select.cell{min-width:180px}
 /* Produccion: un dia, o del From al To */
 .or-fechas{display:flex;align-items:center;gap:4px}
 .or-fechas input[type=date].cell{min-width:128px}
