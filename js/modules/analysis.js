@@ -794,7 +794,9 @@ function anOpcionesCliente(cs, sel){
       esc(c.company + (rep[c.company] > 1 ? ' ('+c.customerId+')' : ''))+'</option>';
   }).join('');
 }
-// Fila nueva: texto con uno, lista con varios (sin escoger hasta que QA diga)
+// Fila nueva: texto con uno, lista con varios (sin escoger hasta que QA diga).
+// Se puede guardar sin cliente (pedido del usuario, 21 dic 2026: a veces aun
+// no hay orden y no se sabe de quien es); se escoge despues en la fila.
 function anPintarCliente(p){
   var el = document.getElementById('an-customer-cell');
   var cs = anClientesDe(p);
@@ -809,7 +811,7 @@ function anPintarCliente(p){
   if(el) el.innerHTML = '<select class="cell" id="an-customer" aria-label="Customer" '+
       'title="Product '+esc(p.number)+' goes to '+cs.length+' customers: choose the one of this sample" '+
       'onchange="anClienteEscogido()">'+
-    '<option value="">Choose customer</option>'+anOpcionesCliente(cs, quiero)+'</select>';
+    '<option value="">No customer yet</option>'+anOpcionesCliente(cs, quiero)+'</select>';
   return quiero ? customerById(quiero) : null;
 }
 // Deja escogido un cliente (el de la orden de COA Orders o el del borrador)
@@ -850,15 +852,26 @@ function anClienteCeldaHTML(a){
     ? '<option value="" selected>'+esc(a.customer)+'</option>' : '';
   return '<select class="cell" aria-label="Customer" title="Customer of this sample" '+
     'onchange="anCambiarCliente('+a.id+',this)">'+
-    (otro || (sel ? '' : '<option value="" selected>Choose customer</option>'))+
+    (otro || '')+'<option value=""'+(!otro && !sel ? ' selected' : '')+'>No customer yet</option>'+
     anOpcionesCliente(cs, sel)+'</select>';
 }
 function anCambiarCliente(id, el){
   var c = el.value ? customerById(el.value) : null;
-  if(!c) return;
+  if(el.value && !c) return;
   var db = getDB();
   var a = (db.analysis||[]).filter(function(x){ return x.id === id; })[0];
   if(!a || a.coaNo) return;
+  // "No customer yet": la muestra se queda sin cliente hasta que se sepa
+  if(!c){
+    if(!a.customer && !a.customerKey) return;
+    if(typeof logAnalysisChange==='function') logAnalysisChange(a, 'customer', a.customer, '');
+    a.customer = ''; a.customerId = ''; a.customerKey = '';
+    a.editedAt = localISOStr(); a.editedBy = currentUser ? currentUser.name : '—';
+    saveDB(db, 'analysis');
+    if(window.saveToFirebase) window.saveToFirebase('analysis', a);
+    toast('Analysis #'+(a.seq||'')+' has no customer now');
+    return;
+  }
   if(typeof logAnalysisChange==='function') logAnalysisChange(a, 'customer', a.customer, c.company);
   a.customer = c.company; a.customerId = c.customerId; a.customerKey = custKey(c);
   a.editedAt = localISOStr(); a.editedBy = currentUser ? currentUser.name : '—';
@@ -911,13 +924,8 @@ function saveAnalysis(){
   var date = g('an-date') || localDateStr();
   var product = normNumber(g('an-product'));
   if(!product){ toast('Enter the product number'); return; }
-  // producto con varios clientes: sin escoger no se guarda (no se adivina)
-  var sc = document.getElementById('an-customer');
-  if(sc && !sc.value){
-    sc.classList.add('an-falta'); sc.focus();
-    toast('Choose the customer: product '+product+' goes to more than one');
-    return;
-  }
+  // producto con varios clientes: no se adivina; sin escoger se guarda sin
+  // cliente y se escoge despues en la fila (21 dic 2026)
   var cFila = anClienteFila(findProduct(product));
   // un LOT de Caputo en un producto "day first" no se guarda (js/core/lot.js)
   if(typeof lotRevisar==='function' && lotFrenar(lotRevisar(product, g('an-lot'), date, cFila), function(bueno){
