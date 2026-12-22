@@ -1,3 +1,4 @@
+const { FieldValue } = require("firebase-admin/firestore");
 // ===== SAFETY → "COA Sample Analysis" (Excel del equipo en SharePoint) =====
 // Pedido del usuario (9 dic 2026): que SAFETY escriba en la tabla del equipo
 // (QualityAssurance › Shared Documents › Laboratory › COA Sample Analysis
@@ -450,12 +451,14 @@ module.exports = (deps) => {
         out.editedAt = cuando;
         out.editedBy = QUIEN;
         delete out._fbId;
+        out._upd = FieldValue.serverTimestamp();          // la app baja solo lo cambiado (21 dic 2026)
         tx.set(dbC().collection("analysis").doc(String(x.a.id) + "-excel"), out);
       });
     }
     for (let i = 0; i < altas.length; i += 200) {
       const b = dbC().batch();
-      altas.slice(i, i + 200).forEach((x) => b.set(dbC().collection("analysis").doc(String(x.a.id) + "-excel"), x.a));
+      altas.slice(i, i + 200).forEach((x) => b.set(dbC().collection("analysis").doc(String(x.a.id) + "-excel"),
+        Object.assign({}, x.a, { _upd: FieldValue.serverTimestamp() })));
       await b.commit();
     }
     const todasLigas = ligasNuevas.map((x) => ({ key: x.key, liga: Object.assign(x.liga, { at: now }) }))

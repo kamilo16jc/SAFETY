@@ -1,3 +1,4 @@
+const { FieldValue } = require("firebase-admin/firestore");
 // ===== COA AUTOMATICO DESDE EL EXCEL "COA Sample Analysis" (11-12 dic 2026) =====
 // Pedido del usuario: cuando el equipo pone el Yeast & Mold en la tabla del
 // Excel (hoja COA<año>), el COA se hace solo en BEAUTIFICATION y el aviso sale
@@ -361,6 +362,7 @@ module.exports = function (deps) {
         o.editedAt = cuando;
         o.editedBy = U.QUIEN;
         delete o._fbId;
+        o._upd = FieldValue.serverTimestamp();            // la app baja solo lo cambiado (21 dic 2026)
         tx.set(dbC().collection("analysis").doc(String(a.id) + "-excel"), o);
       });
     } catch (e) {

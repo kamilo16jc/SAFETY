@@ -93,7 +93,9 @@ async function llamarFlujo(url, body) {
 exports.safetyPhotoUpload = onRequest(OPTS_SEG, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
   if (!origenValido(req)) { res.status(403).json({ ok: false, error: "origin not allowed" }); return; }
-  if (!(await sesionValida(req))) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
+  const ses = await sesionValida(req);
+  if (ses === "cuota") { res.status(503).json({ ok: false, error: LIMITE }); return; }
+  if (!ses) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
   if (demasiadas(req.ip || "?")) { res.status(429).json({ ok: false, error: "too many uploads, try later" }); return; }
 
   const b = req.body || {};
@@ -153,7 +155,9 @@ exports.safetyPhotoUpload = onRequest(OPTS_SEG, async (req, res) => {
 exports.safetyPhotoGet = onRequest(OPTS_SEG, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
   if (!origenValido(req)) { res.status(403).json({ ok: false, error: "origin not allowed" }); return; }
-  if (!(await sesionValida(req))) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
+  const ses = await sesionValida(req);
+  if (ses === "cuota") { res.status(503).json({ ok: false, error: LIMITE }); return; }
+  if (!ses) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
 
   const fileName = String((req.body || {}).fileName || "");
   if (!NOMBRE.test(fileName)) { res.status(400).json({ ok: false, error: "bad file name" }); return; }
@@ -212,16 +216,29 @@ const authCaputo = () => require("firebase-admin/auth").getAuth(caputo());
 
 // Hasta cerrar la puerta (SAFETY_STRICT=1 en functions/.env) las fotos siguen
 // aceptando a la app vieja, que aun no manda sesion.
+// 21 dic 2026: con la cuota de lecturas de caputo-cheese agotada, revisar el
+// acceso fallaba y la app decia "sign in first" aunque la sesion estaba bien.
+// Ahora se distingue: la cuota agotada contesta 503 con su propio mensaje.
+const LIMITE = "the server reached its daily limit, try again later";
+function esCuota(e) {
+  return !!e && (e.code === 8 || /RESOURCE_EXHAUSTED|quota/i.test(String(e.message || "")));
+}
 async function sesionValida(req) {
   const h = String(req.get("authorization") || "");
   const tok = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!tok) return process.env.SAFETY_STRICT !== "1";
+  let d;
   try {
-    const d = await authCaputo().verifyIdToken(tok);
-    if (!d.op) return false;
+    d = await authCaputo().verifyIdToken(tok);
+  } catch (e) {
+    return false;
+  }
+  if (!d.op) return false;
+  try {
     const a = await fsCaputo().doc("access/" + d.op).get();
     return a.exists && a.get("active") === true;
   } catch (e) {
+    if (esCuota(e)) return "cuota";
     return false;
   }
 }
@@ -340,7 +357,7 @@ exports.safetyLogin = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB" }
     res.status(200).json({ ok: true, token: token, admin: admin, me: me, staff: ops.filter(Boolean).map(publico) });
   } catch (e) {
     console.error("safetyLogin", e && e.message);
-    res.status(503).json({ ok: false, error: "login unavailable" });
+    res.status(503).json({ ok: false, error: esCuota(e) ? LIMITE : "login unavailable" });
   }
 });
 
@@ -488,14 +505,19 @@ async function quienEs(req) {
   const h = String(req.get("authorization") || "");
   const tok = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!tok) return null;
+  let d;
   try {
-    const d = await authCaputo().verifyIdToken(tok);
-    if (!d.op) return null;
+    d = await authCaputo().verifyIdToken(tok);
+  } catch (e) {
+    return null;
+  }
+  if (!d.op) return null;
+  try {
     const a = await fsCaputo().doc("access/" + d.op).get();
     if (!a.exists || a.get("active") !== true) return null;
     return { op: String(d.op), name: String(a.get("name") || "") };
   } catch (e) {
-    return null;
+    return esCuota(e) ? { cuota: true } : null;
   }
 }
 const RITMO_LAB = new Map();
@@ -510,6 +532,7 @@ exports.safetyLabForm = onRequest(Object.assign({}, OPTS_SEG, { memory: "512MiB"
   if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
   if (!origenValido(req)) { res.status(403).json({ ok: false, error: "origin not allowed" }); return; }
   const who = await quienEs(req);
+  if (who && who.cuota) { res.status(503).json({ ok: false, error: LIMITE }); return; }
   if (!who) { res.status(401).json({ ok: false, error: "sign in first" }); return; }
   const b = req.body || {};
   const op = String(b.op || "");

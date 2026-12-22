@@ -102,6 +102,9 @@ function nxaPendientes(ahora){
 function nxaRevisar(){
   var p = nxaPrefs();
   if(!p.on || typeof currentUser === 'undefined' || !currentUser || !nxaSoporta() || Notification.permission !== 'granted') return;
+  // Con la app escondida la sincronizacion esta apagada (21 dic 2026) y los
+  // datos del equipo pueden ir atrasados: avisa el servidor (push), no la app
+  if(typeof window.nxSincPausada === 'function' && window.nxSincPausada()) return;
   nxaPendientes().forEach(nxaMostrar);
 }
 function nxaArrancar(){
