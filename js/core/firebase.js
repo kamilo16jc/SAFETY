@@ -158,8 +158,9 @@
   var listenersUp = false;
   var BIG_COLS   = ['weights','seals','gmps','temps','metal','preop','analysis','raw','attendance','output','downtime'];  // por fecha (ventana)
   var SMALL_COLS = ['products','holds','capa','shifts','runs','suppliers','rawItems','grilling','orders','employees']; // coleccion completa
-  // holds se reescribe completa en cada cambio (saveHoldsToFirebase, ids
-  // nuevos): esa se sigue escuchando entera (son ~10). Las demas, por cambios.
+  // holds se sigue escuchando entera (son pocos casos). Desde 26.12.22.1 cada
+  // cambio escribe solo su caso (saveHoldToFirebase): a cada equipo abierto le
+  // cuesta 1 lectura, no todos los holds. Las demas, por cambios.
   var CAMBIO_COLS = BIG_COLS.concat(SMALL_COLS.filter(function(c){ return c !== 'holds'; }));
   var BASE_MS    = 24*3600e3;   // todo del servidor: una vez al dia
   var MARGEN_MS  = 3*60e3;      // se repasan los ultimos 3 min (relojes, orden de llegada)
@@ -576,7 +577,7 @@
     try {
       var localDb = getDB();
       var cols = ['weights','seals','gmps','temps','metal','preop','capa','shifts','products','runs','analysis','orders',
-                  'employees','attendance','output','downtime'];
+                  'employees','attendance','output','downtime','holds'];
       var uploaded = {};   // {col: {recId: fbId}}
       for(var ci=0; ci<cols.length; ci++){
         var arr = localDb[cols[ci]] || [];
@@ -593,11 +594,6 @@
             } catch(e){ /* sigue offline: se reintenta, y reescribe el mismo doc */ }
           }
         }
-      }
-      // Holds: reescritura completa si alguno quedó sin subir
-      var holds = localDb.holds || [];
-      if(holds.some(function(h){ return h && !h._fbId; }) && window.saveHoldsToFirebase){
-        try { await window.saveHoldsToFirebase(holds); } catch(e){}
       }
       // Relee fresco (los listeners pueden haber cambiado otras colecciones) y
       // solo marca los _fbId de lo que se subió.
@@ -741,21 +737,14 @@
     }
   };
 
-  // ---- SAVE ALL HOLDS to Firestore (overwrite entire collection) ----
-  window.saveHoldsToFirebase = async function(holds) {
-    try {
-      // Delete all existing hold docs then rewrite
-      var snap = await getDocs(collection(db,'holds'));
-      var batch = writeBatch(db);
-      snap.docs.forEach(function(d){ batch.delete(d.ref); });
-      holds.forEach(function(h){
-        var ref = doc(collection(db,'holds'));
-        batch.set(ref, h);
-      });
-      await batch.commit();
-    } catch(e) {
-      console.error('Save holds error:', e);
-    }
+  // ---- SAVE ONE HOLD: solo el caso que cambio, en su mismo documento ----
+  // Antes se borraban y se volvian a escribir TODOS los holds en cada cambio.
+  // Los casos de antes viven en documentos con nombre al azar: se escriben ahi
+  // (_fbId). Uno nuevo toma el nombre del registro, como los demas.
+  window.saveHoldToFirebase = function(h) {
+    if(!h) return;
+    if(h._fbId) return window.saveToFirebaseAt('holds', h._fbId, h);
+    return window.saveToFirebase('holds', h);
   };
 
   // ---- SAVE ACTIVITY LOG to Firestore ----

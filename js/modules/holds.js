@@ -10,11 +10,14 @@ function getHolds() {
   return db.holds;
 }
 
-function saveHoldsDB(holds) {
+// Se sube SOLO el caso que cambio (22 dic 2026). Antes cada cambio borraba y
+// volvia a escribir todos los holds: lecturas + borrados + escrituras por cada
+// caso, y cada equipo abierto los volvia a bajar todos.
+function saveHoldsDB(holds, cambiado) {
   var db = getDB();
   db.holds = holds;
   saveDB(db,'holds');
-  if(window.saveHoldsToFirebase) window.saveHoldsToFirebase(holds);
+  if(cambiado && window.saveHoldToFirebase) window.saveHoldToFirebase(cambiado);
 }
 
 function getNextHoldNumber() {
@@ -229,8 +232,7 @@ function saveHoldCase() {
 
   var holds = getHolds();
   holds.push(newCase);
-  saveHoldsDB(holds);
-  if(window.saveToFirebase) window.saveToFirebase('holds', newCase);
+  saveHoldsDB(holds, newCase);
 
   document.getElementById('hold-product').value = '';
   document.getElementById('hold-lot').value     = '';
@@ -318,7 +320,7 @@ function updateHoldStatus() {
   if(newHoldStatus==='released' || newHoldStatus==='destroyed') holds[idx].closedAt = now;
   else holds[idx].closedAt = '';
   holds[idx].history.push({date:now, status:newHoldStatus, comment:comment, by:currentUser?currentUser.name:'—'});
-  saveHoldsDB(holds);
+  saveHoldsDB(holds, holds[idx]);
   currentHoldCase = holds[idx];
 
   document.getElementById('modal-comment').value = '';
