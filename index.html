@@ -1500,10 +1500,15 @@
         </div>
       </div>
 
-      <label class="nfield">
-        <span class="nlabel">Location</span>
-        <input type="text" class="ninput" id="gmp-loc" placeholder="Where the audit was done">
-      </label>
+      <div class="nfield">
+        <span class="nlabel">Department <i>&middot; the form prints only this department&rsquo;s temperatures</i></span>
+        <div class="segmented" id="gmp-dept">
+          <button class="seg" type="button" data-dept="1931W" onclick="setGmpDept('1931W')">1931W</button>
+          <button class="seg" type="button" data-dept="1931E" onclick="setGmpDept('1931E')">1931E</button>
+          <button class="seg" type="button" data-dept="1935"  onclick="setGmpDept('1935')">1935</button>
+          <button class="seg" type="button" data-dept="1945"  onclick="setGmpDept('1945')">1945</button>
+        </div>
+      </div>
     </section>
 
     <section class="ncard">
@@ -1557,7 +1562,7 @@
 
   <div class="pg-head">
     <h1 class="pg-title">Temp &amp; Humidity</h1>
-    <div class="pg-sub">SQF # 2.5.D.A &middot; Building 1945</div>
+    <div class="pg-sub">SQF # 2.5.D.A &middot; by department</div>
   </div>
 
   <div class="cmdbar">
@@ -1595,6 +1600,16 @@
             <button class="seg" type="button" onclick="setThShift(1)">1st Shift</button>
             <button class="seg" type="button" onclick="setThShift(2)">2nd Shift</button>
           </div>
+        </div>
+      </div>
+
+      <div class="nfield">
+        <span class="nlabel">Department <i>&middot; goes on that department&rsquo;s GMP form</i></span>
+        <div class="segmented" id="th-dept">
+          <button class="seg" type="button" data-dept="1931W" onclick="setThDept('1931W')">1931W</button>
+          <button class="seg" type="button" data-dept="1931E" onclick="setThDept('1931E')">1931E</button>
+          <button class="seg" type="button" data-dept="1935"  onclick="setThDept('1935')">1935</button>
+          <button class="seg" type="button" data-dept="1945"  onclick="setThDept('1945')">1945</button>
         </div>
       </div>
 

@@ -147,7 +147,7 @@ var AG_FUENTES = [
    numero:function(r, c){ return agNum(c === 'humidity' ? r.humidity : r.temp); }, campoDef:'temp',
    titulo:function(r){
      var cp = {begin:agT('Inicio', 'Beginning'), mid:agT('Mitad', 'Middle'), end:agT('Final', 'End'), 1:agT('Inicio', 'Beginning'), 2:agT('Mitad', 'Middle'), 3:agT('Final', 'End')}[r.checkpoint] || r.checkpoint || '';
-     return agT('Temperatura · ', 'Temperature · ') + cp + ' · ' + agTurnoTxt(r.shift);
+     return agT('Temperatura · ', 'Temperature · ') + tempDept(r) + ' · ' + cp + ' · ' + agTurnoTxt(r.shift);
    },
    campos:function(r){
      var out = [];
@@ -163,7 +163,7 @@ var AG_FUENTES = [
    lista:function(){ return agCol('gmps'); },
    fecha:function(r){ return agDia(r.date); }, turno:function(r){ return r.shift; },
    estado:function(r){ if(!agTieneRespuestas(r)) return ''; return agNos(r) ? 'fail' : 'pass'; },
-   titulo:function(r){ return 'GMP · ' + agTurnoTxt(r.shift) + (r.location ? ' · ' + r.location : ''); },
+   titulo:function(r){ var d = gmpDept(r) || r.location; return 'GMP · ' + agTurnoTxt(r.shift) + (d ? ' · ' + d : ''); },
    campos:function(r){ return [[agT('Respuestas NO', 'NO answers'), agNos(r)], [agT('Ubicación', 'Location'), r.location],
      [agT('Hecho por', 'Completed by'), r.completedBy || r.operator], [agT('Verificó', 'Verified by'), r.verifiedBy], [agT('Comentarios', 'Comments'), r.comments]]; },
    columnas:[['Shift', function(r){ return agTurnoTxt(r.shift); }], ['NO', function(r){ return agNos(r); }], ['By', function(r){ return r.completedBy || r.operator; }]]},

@@ -63,11 +63,12 @@ function exportWeightPDF(){
   setTimeout(function(){URL.revokeObjectURL(url);},3000);
 }
 
-// Tabla 1945 TEMPERATURE & % RELATIVE HUMIDITY para los PDF.
+// Tabla <departamento> TEMPERATURE & % RELATIVE HUMIDITY para los PDF: solo las
+// lecturas del departamento del GMP (antes salian las del dia y turno en todos).
 // Lee de db.temps (el módulo Temp & Humidity); antes leía campos del
 // formulario de GMP que ya no existen, así que salía siempre vacía.
-function tempTableHTML(date, shift){
-  var t = tempsFor(date, shift);
+function tempTableHTML(date, shift, dept){
+  var t = tempsFor(date, shift, dept);
   var cell = function(cp, field){
     var r = t[cp];
     return '<td style="border:1px solid #ccc;text-align:center;font-size:9px">'+((r && r[field]) || '')+'</td>';
@@ -79,7 +80,7 @@ function tempTableHTML(date, shift){
   var th = 'style="border:1px solid #999;padding:4px;background:#333;color:white;font-size:9px"';
   var missing = ['begin','mid','end'].filter(function(cp){ return !t[cp]; });
   return '<div style="font-weight:900;font-size:10px;background:#1a5276;color:white;padding:4px 8px;letter-spacing:1px">'+
-      '1945 TEMPERATURE &amp; % RELATIVE HUMIDITY MONITORING (FREQUENCY: BEGINNING-MIDDLE-END OF THE SHIFT)</div>'+
+      esc(dept || '1945')+' TEMPERATURE &amp; % RELATIVE HUMIDITY MONITORING (FREQUENCY: BEGINNING-MIDDLE-END OF THE SHIFT)</div>'+
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px"><thead><tr>'+
       '<th '+th+' style="border:1px solid #999;padding:4px;background:#333;color:white;font-size:9px;text-align:left;width:35%"></th>'+
       '<th '+th+'>BEGINNING</th><th '+th+'>MIDDLE</th><th '+th+'>END</th>'+
@@ -97,8 +98,10 @@ function tempTableHTML(date, shift){
 
 // ===== PDF GMP =====
 function exportGmpPDF(){
+  // Sin departamento no se sabe que temperaturas lleva la hoja
+  if(!gmpDeptSel){ toast('Select a department'); return; }
   var dateVal=gv('gmp-date');
-  var location=gv('gmp-loc')||'___';
+  var location=gmpDeptSel||'___';
   var shiftLabel=gmpShift?(gmpShift===1?'1st':'2nd'):'___';
   var dateStr=dateVal?new Date(dateVal+'T12:00:00').toLocaleDateString('en-US',{year:'numeric',month:'2-digit',day:'2-digit'}):new Date().toLocaleDateString('en-US',{year:'numeric',month:'2-digit',day:'2-digit'});
   var checkRows=GMP_ITEMS.map(function(item,i){
@@ -118,7 +121,7 @@ function exportGmpPDF(){
   '</div>'+
   '<p style="font-size:10px;margin-bottom:10px"><strong><u>Instructions:</u></strong> Evaluate while auditing whether or not the following are acceptable (check yes or no).</p>'+
   '<div style="display:flex;gap:30px;margin:10px 0;font-size:10px;border-bottom:1px solid #ddd;padding-bottom:8px">'+
-    '<span><b>Location:</b> <span style="border-bottom:1px solid #aaa;display:inline-block;min-width:100px">&nbsp;'+location+'&nbsp;</span></span>'+
+    '<span><b>Department:</b> <span style="border-bottom:1px solid #aaa;display:inline-block;min-width:100px">&nbsp;'+location+'&nbsp;</span></span>'+
     '<span><b>Date:</b> <span style="border-bottom:1px solid #aaa">&nbsp;'+dateStr+'&nbsp;</span></span>'+
     '<span><b>Shift:</b> <span style="border-bottom:1px solid #aaa">&nbsp;'+shiftLabel+'&nbsp;</span></span>'+
   '</div>'+
@@ -126,7 +129,7 @@ function exportGmpPDF(){
     '<th style="text-align:left;background:#222;color:white"><i>Check/Inspect</i></th>'+
     '<th style="background:#222;color:white;width:120px" colspan="2"><i>Acceptable</i></th>'+
   '</tr></thead><tbody>'+checkRows+'</tbody></table>'+
-  tempTableHTML(dateVal, gmpShift)+
+  tempTableHTML(dateVal, gmpShift, gmpDeptSel)+
   '<div style="border:1px solid #222;padding:5px;text-align:center;font-weight:700;background:#f5f5f5;margin-bottom:4px">Additional Comments/ Notes on Corrections and Corrective Actions</div>'+
   '<div style="border:1px solid #ccc;min-height:50px;padding:8px;margin-bottom:16px">'+gv('gmp-comments')+'</div>'+
   '<div style="margin-top:10px"><div style="border-bottom:1px solid #aaa;padding-bottom:4px;font-size:10px">'+gv('gmp-completed')+'</div>'+

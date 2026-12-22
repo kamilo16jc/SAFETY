@@ -82,6 +82,34 @@ function warnShiftMismatch(n){
   toast((n===1?'1st':'2nd')+' shift doesn’t match the time — 2nd shift runs 3:30 PM to 2:00 AM');
 }
 
+// ===== DEPARTAMENTOS DE GMP Y TEMP & HUMIDITY (22 dic 2026) =====
+// Cada GMP es de un departamento y cada lectura de temperatura tambien: asi la
+// forma GMP de un departamento lleva SOLO sus temperaturas. Antes las
+// temperaturas se juntaban por fecha y turno y salian en el GMP de todos.
+var DEPTS_DEFAULT = ['1931W', '1931E', '1935', '1945'];
+function getDepts(){ return DEPTS_DEFAULT.slice(); }
+function esDept(d){ return getDepts().indexOf(d) >= 0; }
+
+// Departamento escrito a mano ("Building 1945", "1931 W"…) -> codigo; '' si no se sabe
+function deptDeTexto(s){
+  var t = String(s || '').toUpperCase().replace(/[\s.\-_]/g, '');
+  if(t.indexOf('1931W') >= 0) return '1931W';
+  if(t.indexOf('1931E') >= 0) return '1931E';
+  if(t.indexOf('1935') >= 0) return '1935';
+  if(t.indexOf('1945') >= 0) return '1945';
+  return '';
+}
+// El de un GMP: el campo dept; los de antes lo deducen de lo que escribieron en Location
+function gmpDept(g){
+  if(!g) return '';
+  return esDept(g.dept) ? g.dept : deptDeTexto(g.location);
+}
+// El de una lectura de temperatura: las de antes no tienen dept y son de 1945
+// (la forma GMP v14 dice que las temperaturas aplican solo a ese edificio)
+function tempDept(t){
+  return (t && esDept(t.dept)) ? t.dept : '1945';
+}
+
 // Shift reports: categorías de la nota y áreas por defecto (editables)
 var SHIFT_CATEGORIES = ['Quality','Maintenance','Sanitation','Safety','Operations','Personnel','Other'];
 var SHIFT_AREAS_DEFAULT = [
@@ -149,6 +177,7 @@ var st = {line:null, shift:null, pkg:null, customPkg:null, samples:['','','','',
 var gmpAnswers = {};
 var gmpNotes = {};      // accion correctiva de cada punto que salio "No" (va en la forma)
 var gmpShift = null;
+var gmpDeptSel = null;  // departamento del GMP que se esta llenando (1931W, 1931E, 1935, 1945)
 var metalAnswers = {};
 var preopAnswers = {};   // 'yes' | 'no' | 'na'; el punto 5 guarda '1'..'10' o 'na'
 var preopNotes = {};     // accion correctiva de cada punto no aceptable (va en la forma)

@@ -49,13 +49,13 @@ function exportDashExcel() {
   hojas.push({nombre:'Bag Seal Records', filas:[sHeaders].concat(sRows)});
 
   // ---- SHEET 3: All GMP Records ----
-  var gHeaders = ['Date','Location','Shift','GMP Compliance %','Items Failed','Completed By','Comments'];
+  var gHeaders = ['Date','Department','Shift','GMP Compliance %','Items Failed','Completed By','Comments'];
   var gRows = gmps.map(function(r){
     var dt = r.date ? new Date(r.date+'T12:00:00').toLocaleDateString('en-US') : '';
     var failed = Object.values(r.answers).filter(function(v){return v==='no'}).length;
     var total  = Object.keys(r.answers).length;
     var gcomp  = total ? Math.round(((total-failed)/total)*100) : 0;
-    return [dt, r.location||'', (r.shift?(r.shift===1?'1st':'2nd')+' Shift':''), gcomp+'%', failed, r.completedBy||'', r.comments||''];
+    return [dt, gmpDept(r)||r.location||'', (r.shift?(r.shift===1?'1st':'2nd')+' Shift':''), gcomp+'%', failed, r.completedBy||'', r.comments||''];
   });
   hojas.push({nombre:'GMP Records', filas:[gHeaders].concat(gRows)});
 

@@ -254,7 +254,7 @@ function exportDashPDF(){
     return [ cp[1], t.length, dpNum(avg(t),1), dpNum(mn(t),1), dpNum(mx(t),1),
              dpNum(avg(pick(cp[0],'chop')),1), dpNum(avg(pick(cp[0],'plat')),1), dpNum(avg(pick(cp[0],'line6')),1) ];
   });
-  var slots = {}; temps.forEach(function(t){ slots[t.date+'|'+t.shift]=1; });
+  var slots = {}; temps.forEach(function(t){ slots[t.date+'|'+t.shift+'|'+tempDept(t)]=1; });
   var shiftCount = Object.keys(slots).length;
   var tempBody =
     '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">'+
@@ -358,7 +358,7 @@ function exportDashPDF(){
   dpSection('Deviation and compliance ranking', 'Products with at least five bags checked', devBody)+
   dpSection('Line, shift and package size', 'Same metrics cut by production segment', cutsBody, false)+
   dpSection('Bag seal monitoring', 'Visual, dunk tank and printing verification', sealBody)+
-  dpSection('Temperature and humidity', 'Building 1945 · beginning, middle and end of shift', tempBody)+
+  dpSection('Temperature and humidity', 'By department · beginning, middle and end of shift', tempBody)+
   dpSection('Metal detector verification', 'Routine checks and findings per question', metalBody)+
   dpSection('GMP facility audit', 'SQF 2.5.D.A · acceptance and recurring findings', gmpBody)+
   dpSection('Hold cases', 'Product placed on hold in this period', holdBody)+

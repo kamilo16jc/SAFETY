@@ -318,9 +318,9 @@ function renderDash(){
     var v = avg(a);
     return {label:label, value:fmt(v,'%'), pct:v||0, sub:a.length+' reading(s)', color:'var(--accent)'};
   };
-  // Cobertura: de los 3 checkpoints por fecha y turno, cuántos se tomaron
+  // Cobertura: de los 3 checkpoints por fecha, turno y departamento, cuántos se tomaron
   var slots = {};
-  temps.forEach(function(t){ slots[t.date+'|'+t.shift] = 1; });
+  temps.forEach(function(t){ slots[t.date+'|'+t.shift+'|'+tempDept(t)] = 1; });
   var shiftCount = Object.keys(slots).length;
   var expected = shiftCount*3;
   var coverage = pctOf(temps.length, expected);
@@ -438,7 +438,16 @@ function initGmp(){
   // El conmutador tiene que mostrar el turno que ya estaba elegido: al volver
   // a la pantalla, lo contrario hace creer que no se escogio ninguno.
   if(gmpShift) setGmpShift(gmpShift);
+  setGmpDept(gmpDeptSel);
   renderGmpList();
+}
+
+// El departamento manda que temperaturas lleva la forma: sin el no se guarda
+function setGmpDept(d){
+  gmpDeptSel = esDept(d) ? d : null;
+  document.querySelectorAll('#gmp-dept .seg').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('data-dept') === gmpDeptSel);
+  });
 }
 // Las preguntas, en la misma caja de verificaciones que el sellado: mismo
 // renglon y mismo par de botones, que es lo que hace que las pantallas de
@@ -548,10 +557,17 @@ function saveGmp(){
     if(caja && caja.scrollIntoView) caja.scrollIntoView({block:'center'});
     return;
   }
+  // Y sin departamento tampoco: la forma lleva solo las temperaturas de su departamento
+  if(!esDept(gmpDeptSel)){
+    toast('Select a department');
+    var cd = document.getElementById('gmp-dept');
+    if(cd && cd.scrollIntoView) cd.scrollIntoView({block:'center'});
+    return;
+  }
   if(!gv('gmp-date')){ toast('Select a date'); return; }
   var db=getDB();
   db.gmps.push({
-    id:newRecordId(), date:gv('gmp-date'), location:gv('gmp-loc'),
+    id:newRecordId(), date:gv('gmp-date'), dept:gmpDeptSel, location:gmpDeptSel,
     shift:gmpShift, answers:Object.assign({},gmpAnswers),
     notes:gmpNotasLimpias(),
     // temp now in separate db.temps
@@ -562,18 +578,20 @@ function saveGmp(){
   if(window.saveToFirebase) window.saveToFirebase('gmps', db.gmps[db.gmps.length-1]);
   var grec = db.gmps[db.gmps.length-1];
   logActivity('gmp','GMP Audit completed',
-    'Location: '+(grec.location||'—')+' · Shift: '+(grec.shift||'—')+' · Completed by: '+(grec.completedBy||'—'),
+    'Department: '+(grec.dept||'—')+' · Shift: '+(grec.shift||'—')+' · Completed by: '+(grec.completedBy||'—'),
     grec.completedBy||(currentUser?currentUser.name:'—'));
   gmpAnswers={}; gmpNotes={}; gmpShift=null;
-  ['gmp-loc','gmp-comments','gmp-completed','gmp-verified'].forEach(function(id){document.getElementById(id).value='';});
+  ['gmp-comments','gmp-completed','gmp-verified'].forEach(function(id){document.getElementById(id).value='';});
   // temp fields now in Temp & Humidity module
   setGmpShift(null);
+  setGmpDept(null);
   renderGmpList();
   toast('GMP record saved!');
 }
 
 // ===== TEMP & HUMIDITY =====
 var thShift = null;
+var thDept = null;       // 1931W | 1931E | 1935 | 1945: cada lectura es de un departamento
 var thCheckpoint = null; // 'begin' | 'mid' | 'end'
 // Un checkpoint ya guardado no se corrige aqui: solo en Search (viewTempRecord)
 
@@ -590,8 +608,8 @@ function initTempScreen(){
   document.getElementById('th-date').value = localDateStr();
   var d = document.getElementById('th-date');
   d.onchange = function(){ thCheckpoint=null; clearThFields(); renderThUI(); };
-  thShift = null; thCheckpoint = null;
-  document.querySelectorAll('#th-shift .seg').forEach(function(b){ b.classList.remove('on'); });
+  thShift = null; thCheckpoint = null; thDept = null;
+  document.querySelectorAll('#th-shift .seg, #th-dept .seg').forEach(function(b){ b.classList.remove('on'); });
   clearThFields();
   renderThUI();
 }
@@ -604,21 +622,22 @@ function thFieldsDisabled(on){
   TH_FIELDS.forEach(function(id){ document.getElementById(id).disabled = !!on; });
 }
 
-// Registro ya guardado para la fecha/turno/checkpoint indicados
+// Registro ya guardado para la fecha/turno/departamento/checkpoint indicados
 function thRecordFor(cp){
   var date = document.getElementById('th-date').value;
-  if(!date || !thShift || !cp) return null;
+  if(!date || !thShift || !thDept || !cp) return null;
   return (getDB().temps||[]).find(function(t){
-    return t.date===date && t.shift===thShift && t.checkpoint===cp;
+    return t.date===date && t.shift===thShift && tempDept(t)===thDept && t.checkpoint===cp;
   }) || null;
 }
 
-// Checkpoints guardados de una fecha (y turno, si se indica). Lo usan los PDF.
-function tempsFor(date, shift){
+// Checkpoints guardados de una fecha (y turno y departamento, si se indican). Lo usan los PDF.
+function tempsFor(date, shift, dept){
   var out = {begin:null, mid:null, end:null};
   (getDB().temps||[]).forEach(function(t){
     if(t.date!==date) return;
     if(shift && String(t.shift)!==String(shift)) return;
+    if(dept && tempDept(t)!==dept) return;
     if(!out[t.checkpoint]) out[t.checkpoint] = t;
   });
   return out;
@@ -635,6 +654,17 @@ function setThShift(n){
   thCheckpoint = null;
   document.querySelectorAll('#th-shift .seg').forEach(function(b,i){
     b.classList.toggle('on', i === n-1);
+  });
+  clearThFields();
+  renderThUI();
+}
+
+// Cambiar de departamento es cambiar de hoja: el checkpoint se vuelve a escoger
+function setThDept(d){
+  thDept = esDept(d) ? d : null;
+  thCheckpoint = null;
+  document.querySelectorAll('#th-dept .seg').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('data-dept') === thDept);
   });
   clearThFields();
   renderThUI();
@@ -713,9 +743,9 @@ function renderThSummary(){
   var el = document.getElementById('th-summary');
   if(!el) return;
   var date = document.getElementById('th-date').value;
-  if(!date || !thShift){ el.innerHTML=''; return; }
+  if(!date || !thShift || !thDept){ el.innerHTML=''; return; }
   var db = getDB();
-  var recs = (db.temps||[]).filter(function(t){ return t.date===date && t.shift===thShift; });
+  var recs = (db.temps||[]).filter(function(t){ return t.date===date && t.shift===thShift && tempDept(t)===thDept; });
   if(!recs.length){ el.innerHTML=''; return; }
 
   // En la misma caja del dia que Bag Seal: los tres checkpoints siempre a la
@@ -736,6 +766,7 @@ function renderThSummary(){
 }
 
 function saveTempHumidity(){
+  if(!thDept){ toast('Select a department'); return; }
   if(!thShift){ toast('Select a shift'); return; }
   if(!thCheckpoint){ toast('Select a checkpoint (Beginning / Middle / End)'); return; }
   var date = document.getElementById('th-date').value;
@@ -745,7 +776,7 @@ function saveTempHumidity(){
   var existing = thRecordFor(thCheckpoint);
   if(existing){
     showGuardModal({
-      title: TH_CP_LABEL[thCheckpoint]+' is already recorded for '+(thShift===1?'1st':'2nd')+' shift',
+      title: TH_CP_LABEL[thCheckpoint]+' is already recorded for '+thDept+', '+(thShift===1?'1st':'2nd')+' shift',
       detail: thRecordSummary(existing),
       ask: 'Pick the checkpoint you are actually taking. To correct the saved one, open it in Search.',
       primaryLabel:'Pick another checkpoint', onPrimary:thPickAnother,
@@ -766,6 +797,7 @@ function commitTempHumidity(date){
     id: newRecordId(),
     date: date,
     shift: thShift,
+    dept: thDept,
     checkpoint: thCheckpoint,
     time:  document.getElementById('th-time').value,
     temp:  document.getElementById('th-temp').value,
@@ -780,7 +812,7 @@ function commitTempHumidity(date){
   if(window.saveToFirebase) window.saveToFirebase('temps', rec);
   cbtnSaved('th-save-btn', 'Saved');
   logActivity('temp', 'Temp & Humidity recorded',
-    cpLabel[thCheckpoint]+' · Shift '+(thShift===1?'1st':'2nd')+' · '+date,
+    cpLabel[thCheckpoint]+' · '+thDept+' · Shift '+(thShift===1?'1st':'2nd')+' · '+date,
     rec.completedBy||(currentUser?currentUser.name:'—'));
 
   toast(cpLabel[thCheckpoint]+' checkpoint saved');

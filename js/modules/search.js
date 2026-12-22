@@ -216,7 +216,7 @@ function searchResults(){
     // o producto en la busqueda no salen; el texto busca en lo que si tienen
     gmps:    (scopeHas('gmps') && (sf.type==='all'||sf.type==='gmp')) ? (db.gmps||[]).filter(function(g){
                var hitTxt = !l || sf.field==='lot' || sf.field==='product' ? !l :
-                 [g.location, g.completedBy, g.verifiedBy, g.comments].some(function(x){ return String(x||'').toLowerCase().indexOf(l)>-1; });
+                 [gmpDept(g), g.location, g.completedBy, g.verifiedBy, g.comments].some(function(x){ return String(x||'').toLowerCase().indexOf(l)>-1; });
                var hitShift = sf.shift==='all' || String(g.shift||'')===sf.shift;
                return hitTxt && hitShift && inDateRange(g.date);
              }).sort(byDate) : [],
@@ -228,7 +228,8 @@ function searchResults(){
                return hitTxt && hitLine && inDateRange(m.date);
              }).sort(byDate) : [],
     temps:   (scopeHas('temps') && (sf.type==='all'||sf.type==='temp')) ? (db.temps||[]).filter(function(t){
-               if(l) return false;
+               // el texto solo encuentra temperaturas por su departamento ("1931W")
+               if(l && (sf.field==='lot' || sf.field==='product' || tempDept(t).toLowerCase().indexOf(l) < 0)) return false;
                var hitShift = sf.shift==='all' || String(t.shift||'')===sf.shift;
                return hitShift && inDateRange(t.date);
              }).sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')) ||
@@ -828,7 +829,7 @@ function gmpPanel(list){
     return '<tr>'+
       '<td class="mono">'+fmtDate(g.date)+'</td>'+
       '<td>'+(g.shift===1?'1st':g.shift===2?'2nd':'—')+'</td>'+
-      '<td>'+esc(g.location||'—')+'</td>'+
+      '<td>'+esc(gmpDept(g)||g.location||'—')+'</td>'+
       '<td class="mono num">'+c.n+' / '+GMP_ITEMS.length+'</td>'+
       '<td class="num">'+(c.no ? '<span class="pill bad">'+c.no+' NO</span>' : '<span class="pill ok">All yes</span>')+'</td>'+
       '<td class="soft">'+esc(g.completedBy||'—')+'</td>'+
@@ -837,7 +838,7 @@ function gmpPanel(list){
     '</tr>';
   }).join('');
   return tablePanel('GMP audits', list.length, [
-    {t:'Date'},{t:'Shift'},{t:'Location'},{t:'Answered',num:true},{t:'Findings',num:true},
+    {t:'Date'},{t:'Shift'},{t:'Department'},{t:'Answered',num:true},{t:'Findings',num:true},
     {t:'Completed by'},{t:'Verified by'},{t:'Form'}
   ], rows, page.length);
 }
@@ -972,6 +973,7 @@ function tempPanel(list){
     return '<tr class="view-row" onclick="viewTempRecord(\''+String(t.id)+'\')">'+
       '<td class="mono">'+fmtDate(t.date)+'</td>'+
       '<td>'+(+t.shift===1?'1st':+t.shift===2?'2nd':'—')+'</td>'+
+      '<td>'+esc(tempDept(t))+'</td>'+
       '<td>'+esc(TEMP_CP[t.checkpoint]||t.checkpoint||'—')+'</td>'+
       '<td class="mono">'+esc(t.time||'—')+'</td>'+
       '<td class="mono num">'+esc(t.temp||'—')+'</td>'+
@@ -983,8 +985,8 @@ function tempPanel(list){
         'data-tip="'+tip+'" aria-label="'+tip+' this checkpoint"><span data-icon="search"></span></button></td>'+
     '</tr>';
   }).join('');
-  return tablePanel('Temperature & humidity (1945)', list.length, [
-    {t:'Date'},{t:'Shift'},{t:'Checkpoint'},{t:'Time'},{t:'Temp',num:true},{t:'Chopping %RH',num:true},
+  return tablePanel('Temperature & humidity', list.length, [
+    {t:'Date'},{t:'Shift'},{t:'Department'},{t:'Checkpoint'},{t:'Time'},{t:'Temp',num:true},{t:'Chopping %RH',num:true},
     {t:'Platform %RH',num:true},{t:'Line 6 %RH',num:true},{t:'Initials'},{t:'View'}
   ], rows, page.length);
 }
@@ -1013,6 +1015,8 @@ function viewTempRecord(id){
       '<div class="rec-grid">'+
         recEdit('Date','<input type="date" class="field" id="et-date" value="'+String(t.date||'').slice(0,10)+'">')+
         recEdit('Shift','<select class="field" id="et-shift">'+shiftOpts(+t.shift)+'</select>')+
+        recEdit('Department','<select class="field" id="et-dept">'+getDepts().map(function(d){
+          return '<option value="'+d+'"'+(tempDept(t)===d?' selected':'')+'>'+d+'</option>'; }).join('')+'</select>')+
         recEdit('Checkpoint','<select class="field" id="et-cp">'+cpSel+'</select>')+
         recEdit('Time','<input type="time" class="field" id="et-time" value="'+esc(t.time||'')+'">')+
         recEdit('Temperature · °F', num('et-temp', t.temp, '°F'))+
@@ -1027,6 +1031,7 @@ function viewTempRecord(id){
     body =
       '<div class="rec-grid">'+
         recRow('Date', fmtDate(t.date))+ recRow('Shift', turno)+
+        recRow('Department', esc(tempDept(t)))+
         recRow('Checkpoint', esc(TEMP_CP[t.checkpoint]||t.checkpoint||'—'))+ recRow('Time', esc(t.time||'—'))+
         recRow('Temperature', t.temp ? esc(t.temp)+' °F' : '—')+
         recRow('Chopping area', t.chop ? esc(t.chop)+' %' : '—')+
@@ -1041,7 +1046,7 @@ function viewTempRecord(id){
     ? saveBtn("saveTempEdit('"+String(t.id)+"',this)", {texto:'Save'})+
       (borrar ? recDelBtn('deleteTempRecord(\''+String(t.id)+'\')') : '')
     : '';
-  openRecordModal('Temperature &amp; humidity · '+esc(TEMP_CP[t.checkpoint]||t.checkpoint||'—')+' · '+turno+' shift', body, actions);
+  openRecordModal('Temperature &amp; humidity · '+esc(tempDept(t))+' · '+esc(TEMP_CP[t.checkpoint]||t.checkpoint||'—')+' · '+turno+' shift', body, actions);
 }
 
 function saveTempEdit(id, btn){
@@ -1051,12 +1056,13 @@ function saveTempEdit(id, btn){
   if(!t) return;
   var g = function(k){ var e=document.getElementById(k); return e ? e.value.trim() : ''; };
   var date = g('et-date') || t.date, shift = parseInt(g('et-shift')) || t.shift, cp = g('et-cp') || t.checkpoint;
+  var dept = esDept(g('et-dept')) ? g('et-dept') : tempDept(t);
 
-  // Un checkpoint por fecha y turno: no se puede mover encima de otro ya tomado
+  // Un checkpoint por fecha, turno y departamento: no se puede mover encima de otro ya tomado
   var otro = db.temps.filter(function(x){
-    return String(x.id)!==String(t.id) && x.date===date && +x.shift===+shift && x.checkpoint===cp;
+    return String(x.id)!==String(t.id) && x.date===date && +x.shift===+shift && tempDept(x)===dept && x.checkpoint===cp;
   })[0];
-  if(otro){ toast((TEMP_CP[cp]||cp)+' is already recorded for '+fmtDate(date)+', '+(shift===1?'1st':'2nd')+' shift'); return; }
+  if(otro){ toast((TEMP_CP[cp]||cp)+' is already recorded for '+dept+', '+fmtDate(date)+', '+(shift===1?'1st':'2nd')+' shift'); return; }
 
   // Las lecturas son numeros (con coma o punto); vacias se permiten
   var lect = {temp:'Temperature', chop:'Chopping area', plat:'Under platform', line6:'Line 6 & grilling'}, vals = {};
@@ -1068,6 +1074,7 @@ function saveTempEdit(id, btn){
 
   t.date        = date;
   t.shift       = shift;
+  t.dept        = dept;
   t.checkpoint  = cp;
   t.time        = g('et-time');
   t.temp        = vals.temp;
@@ -1080,7 +1087,7 @@ function saveTempEdit(id, btn){
   t.editedBy = currentUser ? currentUser.name : '—';
   persistRecordEdit('temps', t, db);
   logActivity('temp','Temp & Humidity edited',
-    (TEMP_CP[cp]||cp)+' · Shift '+(shift===1?'1st':'2nd')+' · '+date, currentUser?currentUser.name:'—');
+    (TEMP_CP[cp]||cp)+' · '+dept+' · Shift '+(shift===1?'1st':'2nd')+' · '+date, currentUser?currentUser.name:'—');
   closeRecordModal();
   runSearch();
   toast('Record updated');
