@@ -508,10 +508,22 @@ module.exports = (deps) => {
                                              (fill.length && st.status === "theirs"));
           if (st && st.hash === hash && !reintento && !st.dryRun) { res.skipped++; return; }
           const alt = st && (st.date !== vals.A || st.seq !== vals.B) && st.date && st.seq ? [st.date, st.seq] : [];
-          pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt, own: !!(st && st.own) });
+          pend.push({ a, vals, hash, prev: (st && st.prev) || {}, alt, own: !!(st && st.own),
+            solo: !!(st && st.hash === hash && !st.dryRun), at: (st && st.at) || 0 });
         });
+        // 24 dic 2026: por vuelta caben BATCH * MAX_CALLS filas. Primero lo nuevo y
+        // lo que cambio; los repasos (nada cambio en SAFETY) usan lo que sobre,
+        // empezando por los que llevan mas tiempo sin verse. Antes iban por fecha y
+        // los repasos viejos llenaban la vuelta de la 1 am: lo de hoy no salia.
+        const tope = BATCH * MAX_CALLS;
+        const orden = (x, y) => (x.vals.A - y.vals.A) || (x.vals.B - y.vals.B);
+        const frescas = pend.filter((p) => !p.solo).sort(orden);
+        const repaso = pend.filter((p) => p.solo).sort((x, y) => (x.at - y.at) || orden(x, y))
+          .slice(0, Math.max(0, tope - frescas.length));
+        res.fresh = frescas.length;
+        res.waiting = Math.max(0, frescas.length - tope);
         // en orden de captura: las nuevas quedan abajo en el orden del dia
-        pend.sort((x, y) => (x.vals.A - y.vals.A) || (x.vals.B - y.vals.B));
+        pend.splice(0, pend.length, ...frescas, ...repaso.sort(orden));
 
         const porHoja = new Map();
         pend.forEach((p) => {
