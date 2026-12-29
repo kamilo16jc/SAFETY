@@ -6,7 +6,7 @@
 // LA VERSION es la fecha de la publicacion: año.mes.dia (26.11.17), y si hay
 // otra el mismo dia 26.11.17.1, 26.11.17.2... (pedido del usuario, 17 nov
 // 2026). Al publicar se cambia SOLO esta linea. Las de antes eran vN.
-const VERSION = '26.12.22.1';
+const VERSION = '26.12.29.1';
 const CACHE = 'nexora-qc-' + VERSION;
 // Archivos de CDN con la version en la direccion (el lector de LOT: ~6-9 MB).
 // Nunca cambian, asi que viven aparte y NO se borran en cada publicacion: si
@@ -79,7 +79,9 @@ self.addEventListener('install', function(e){
 self.addEventListener('activate', function(e){
   e.waitUntil(
     caches.keys().then(function(keys){
-      return Promise.all(keys.filter(function(k){ return k!==CACHE && k!==CACHE_CDN && k!==CACHE_AVISOS; })
+      // Solo las copias VIEJAS de SAFETY: EnviroTrack vive en el mismo sitio (kamilo16jc.github.io)
+      // y comparte este almacenamiento; antes se borraban también las suyas.
+      return Promise.all(keys.filter(function(k){ return k.indexOf('nexora-qc-')===0 && k!==CACHE; })
                              .map(function(k){ return caches.delete(k); }));
     }).then(function(){ return self.clients.claim(); })
   );
